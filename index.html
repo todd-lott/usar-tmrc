@@ -166,11 +166,9 @@
   }
 
   /* ── RESPLANDOR AL CAMBIAR UN VALOR (estilo broker) ──
-     Las filas se regeneran por completo en cada refresco (innerHTML),
-     así que el "cambio" no se detecta comparando el DOM, sino que se
-     decide de antemano en JS (comparando con el valor anterior) y se
-     inserta ya con la clase puesta: al insertar un nodo nuevo con esta
-     clase, la animación se dispara igualmente desde el principio. */
+     Las filas ya no se regeneran: JS compara con el valor anterior y,
+     si cambió, quita y vuelve a poner esta clase para reiniciar la
+     animación con el color de subida o bajada. */
   .value-flash{
     border-radius:4px;
     animation: valueGlow .9s ease-out;
@@ -185,6 +183,56 @@
       background:transparent;
     }
   }
+
+  /* ── ESTADO DE CONEXIÓN ─────────────────────── */
+  .status{
+    display:inline-flex; align-items:center; gap:7px; margin-top:8px; padding:4px 10px;
+    border:1px solid var(--line); border-radius:999px; background:var(--card);
+    font-family:var(--font-mono); font-size:.72rem; color:var(--ink-dim); max-width:100%;
+  }
+  .status .dot{ flex:0 0 auto; width:7px; height:7px; border-radius:50%; background:var(--ink-dim); }
+  .status.ok{ color:var(--ink); }
+  .status.ok .dot{ background:var(--green); box-shadow:0 0 6px rgba(46,224,163,.7); }
+  .status.warn{ color:var(--amber); border-color:rgba(255,182,72,.4); }
+  .status.warn .dot{ background:var(--amber); }
+  .status.err{ color:var(--red); border-color:rgba(255,84,112,.5); background:var(--red-bg); }
+  .status.err .dot{ background:var(--red); }
+  .notice{
+    display:none; background:var(--amber-bg); border:1px solid rgba(255,182,72,.4); color:var(--amber);
+    border-radius:9px; padding:9px 14px; font-size:.8rem; cursor:pointer;
+  }
+  .notice.show{ display:block; }
+  .cfg{ flex-wrap:wrap; }
+  .cfg .grp{ display:flex; align-items:center; }
+
+  /* ── FILA CADUCADA: algún dato de la fila lleva demasiado sin tick ── */
+  .situation.stale{ opacity:.5; }
+  .situation.stale .s-meta{ color:var(--amber); opacity:1; }
+  .situation.stale .s-meta::before{ content:'⚠ datos caducados · '; }
+
+  /* ── PRECIOS DE LAS PATAS ── */
+  .s-quotes{ font-family:var(--font-mono); font-size:.7rem; color:var(--ink-dim); display:flex; gap:4px 12px; flex-wrap:wrap; }
+  .s-quotes b{ color:var(--ink); font-weight:600; }
+  .s-quotes .q-val b{ color:var(--accent); }
+
+  .s-tir .tir-sub{ font-family:var(--font-mono); font-size:.64rem; color:var(--ink-dim); }
+  .s-tir .tir-date.warn{ color:var(--amber); }
+
+  /* Etiquetas de columna dentro de la celda: solo en móvil, donde la
+     cabecera del board no se muestra. */
+  .cell-label{
+    display:none; font-family:var(--font-mono); font-size:.62rem; font-weight:700;
+    text-transform:uppercase; letter-spacing:.07em; color:var(--ink-dim);
+  }
+  .link-btn{
+    background:none; border:none; color:var(--ink-dim); font:inherit; font-size:.72rem;
+    text-decoration:underline; cursor:pointer; padding:0; margin-left:10px;
+  }
+  .link-btn:hover{ color:var(--ink); }
+  @media(max-width:640px){
+    .cell-label{ display:block; }
+    .s-tir{ flex-wrap:wrap; }
+  }
 </style>
 </head>
 <body>
@@ -194,33 +242,47 @@
     <div>
       <h1>Situaciones Especiales</h1>
       <div class="sub">Board de arbitraje de fusiones — spread de entrada en vivo</div>
+      <div class="status" id="status" role="status" aria-live="polite"><span class="dot"></span><span id="status-text">Conectando…</span></div>
     </div>
     <div class="cfg">
-      <label>Refresco</label>
-      <select id="auto-interval">
-        <option value="10000" selected>10s</option>
-        <option value="30000">30s</option>
-        <option value="60000">1min</option>
-        <option value="0">Off</option>
-      </select>
-      <button class="btn" onclick="updateBoard()">Actualizar</button>
+      <div class="grp">
+        <label for="order-mode">Orden</label>
+        <select id="order-mode">
+          <option value="spread" selected>Spread</option>
+          <option value="fixed">Fijo</option>
+        </select>
+      </div>
+      <div class="grp">
+        <label for="auto-interval">Refresco</label>
+        <select id="auto-interval">
+          <option value="10000" selected>10s</option>
+          <option value="30000">30s</option>
+          <option value="60000">1min</option>
+          <option value="0">Off</option>
+        </select>
+      </div>
+      <button class="btn" id="btn-refresh">Actualizar</button>
     </div>
   </div>
 
-  <div class="board">
+  <div class="notice" id="audio-notice" role="alert">🔇 Tienes alarmas armadas pero el navegador mantiene el sonido bloqueado tras recargar. Haz clic aquí (o en cualquier parte de la página) para reactivarlo.</div>
+
+  <div class="board" id="live-board">
     <div class="board-head">
       <span>Situación</span>
       <span>Entrada</span>
       <span>Salida</span>
       <span>TIR</span>
     </div>
-    <div id="board-body"><!-- filas insertadas por JS --></div>
+    <div class="board" id="board-body"><!-- filas insertadas por JS --></div>
   </div>
 
   <div class="section-heading" id="static-heading">Archivadas</div>
   <div class="board" id="static-board"><!-- filas insertadas por JS --></div>
 
-  <div id="footer-credit">Monitor de arbitraje de situaciones especiales por Todd Lott y Phyera</div>
+  <div id="footer-credit">Monitor de arbitraje de situaciones especiales por Todd Lott y Phyera
+    <button class="link-btn" id="btn-reset" title="Vuelve a los umbrales definidos en la configuración">Restablecer umbrales</button>
+  </div>
 </div>
 
 <script>
@@ -234,6 +296,20 @@
 // situación es mover su objeto de una lista a la otra; los objetos
 // archivados conservan todos sus campos, así que no se pierde nada al
 // aparcarlas.
+//
+// Campos de una situación:
+//   type            'fixed' (solo efectivo: offerPrice) · 'ratio' (canje
+//                   puro) · 'ratio_fx' (canje con las patas en divisas
+//                   distintas) · 'ratio_cash' (acciones + cashPerShare)
+//   currency        divisa en la que cotiza el objetivo (por defecto USD)
+//   cashCurrency    divisa del efectivo, si no es la misma
+//   threshold / thresholdExit   umbrales por defecto, en %. Los que se
+//                   editen en pantalla se guardan en el navegador y
+//                   mandan sobre estos hasta pulsar "Restablecer umbrales"
+//   mergerDate      fecha de cierre usada para la TIR
+//   mergerDateEstimated / valueEstimated   true si la fecha o parte del
+//                   valor son estimaciones: se marcan en pantalla (est., ≈)
+//   infoTag         texto libre que se muestra como etiqueta en la fila
 // ════════════════════════════════════════════════════════════════
 const DATA_URL = 'https://zkpvhtaktowevholyasa.supabase.co';
 const DATA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InprcHZodGFrdG93ZXZob2x5YXNhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4MjcyMTMsImV4cCI6MjEwMDQwMzIxM30.0NMyJAPX7A4x6don1PB4siDpNtvU3bOiZruM9GwRd84';
@@ -249,7 +325,7 @@ const STALE_MS = 60000;
 const FX_SYMBOL = 'USD';
 
 // Situaciones con seguimiento en vivo (datos de mercado + spreads).
-const SITUATIONS = [
+let SITUATIONS = [
   // ── Sportsman's Warehouse / Great Outdoors Group (Bass Pro) ───
   // OPA en efectivo a $3,05 seguida de fusión 251(h) (sin voto de
   // accionistas). Merger Agreement del 14-dic-2026; la OPA debe lanzarse
@@ -270,6 +346,7 @@ const SITUATIONS = [
     threshold: 10,       // provisional
     thresholdExit: 3,    // provisional
     mergerDate: '2027-02-15', // ESTIMACIÓN; límite contractual 14-abr-2027
+    mergerDateEstimated: true,
     detailUrl: 'spwh.html',
   },
 
@@ -308,6 +385,7 @@ const SITUATIONS = [
     threshold: 3,        // provisional
     thresholdExit: 0.5,  // provisional
     mergerDate: '2027-01-08', // ESTIMACIÓN: "enero de 2027, no antes del 6-ene"
+    mergerDateEstimated: true,
     detailUrl: 'acb-ogi.html',
   },
 
@@ -331,6 +409,7 @@ const SITUATIONS = [
     cashTag: 'OPA · ofertas competidoras',
     infoTag: 'MXN 1,473 Flō · 1,346 4 Tech Plus',
     offerPrice: 1.473,   // MXN por acción
+    currency: 'MXN',
     threshold: 4,        // provisional
     thresholdExit: 1,    // provisional
     mergerDate: '2027-02-04', // liquidación prevista de la oferta de Flō
@@ -360,10 +439,13 @@ const SITUATIONS = [
     acquirerName: 'Altius Minerals (ALS · TSX, CAD)',
     ratio: 0.0072,
     cashPerShare: 0.10,  // valor ESTIMADO de 0,25 SpinCo, no efectivo
+    currency: 'CAD',
     infoTag: 'incl. SpinCo ≈ C$0,10 (estimación)',
     threshold: 5,        // provisional
     thresholdExit: 1,    // provisional
     mergerDate: '2027-02-15', // ESTIMACIÓN: "1T 2027"
+    mergerDateEstimated: true,
+    valueEstimated: true,     // por la SpinCo
     detailUrl: 'tnr-als.html',
   },
 
@@ -392,6 +474,7 @@ const SITUATIONS = [
     threshold: 10,       // provisional
     thresholdExit: 2,    // provisional
     mergerDate: '2027-04-15', // fecha límite de la venta; el reparto es posterior
+    mergerDateEstimated: true,
     detailUrl: 'ytra.html',
   },
 ];
@@ -399,86 +482,154 @@ const SITUATIONS = [
 // Situaciones archivadas: solo un enlace de navegación, sin símbolos
 // suscritos, sin datos de mercado y sin ninguna función de seguimiento
 // o alarma. Conservan todos sus campos para poder reactivarlas.
-const STATIC_SITUATIONS = [];
+let STATIC_SITUATIONS = [];
 
-// ── Borrow rate automático desde Supabase ──
-// Todas las situaciones con `acquirerSymbol` tienen a esa pata como
-// pata CORTA (se compra el objetivo y se shortea el adquirente; ver
-// _es_accion / SITUACIONES en ib_arbitrage_monitor.py). Las de tipo
-// 'fixed' (OPA 100% en efectivo, como perf/gbcs) no tienen pata corta y
-// no llevan tag de borrow. El dato sale de `borrow_rates_latest` —la
-// misma tabla que mantiene ib-borrow-rate (borrow_rate_watchlist_monitor.py,
-// aparte, con su propio timer de systemd) y que usa también
-// ib_arbitrage_monitor.py para sus embeds de Discord— así que el board
-// solo LEE esa tabla, nunca escribe en ella.
+// ════════════════════════════════════════════════════════════════
+// AJUSTES OPCIONALES (todos desactivados por defecto)
+// ════════════════════════════════════════════════════════════════
+
+// Tiempo real. Nombre de la TABLA (no la vista) en la que el streamer
+// escribe los ticks, con columnas `symbol`, `bid`, `ask` e
+// `ib_timestamp`. Supabase Realtime solo emite cambios de tablas que
+// estén en la publicación `supabase_realtime`
+// (alter publication supabase_realtime add table <tabla>;), y
+// `latest_quotes_by_symbol` no sirve si es una vista. Con '' el board
+// funciona solo por sondeo, como hasta ahora. Aunque se active, el
+// sondeo sigue corriendo como red de seguridad.
+const REALTIME_TABLE = '';
+
+// Fuente única de configuración. Nombre de una tabla de Supabase con
+// las situaciones, para no mantenerlas por duplicado aquí y en
+// ib_arbitrage_monitor.py. Con '' se usan las listas SITUATIONS /
+// STATIC_SITUATIONS de este archivo. Esquema esperado:
 //
-// Se refresca cada BORROW_REFRESH_MS (5 min), muy por debajo de la
-// cadencia de los spreads: ib-borrow-rate solo escribe ahí unas pocas
-// veces al día, así que no hace falta ir más fino.
-const BORROW_REFRESH_MS = 5*60*1000;
+//   create table situations (
+//     id         text primary key,
+//     archived   boolean not null default false,
+//     sort_order int     not null default 0,
+//     config     jsonb   not null   -- el mismo objeto que en SITUATIONS, sin `id`
+//   );
+//
+// Si la tabla está vacía o la consulta falla, se usan las listas de
+// este archivo y se avisa por consola.
+const SITUATIONS_TABLE = '';
+
+// Costes de ida y vuelta (comisiones, etc.) en % sobre el nominal de la
+// pata comprada. Se restan del spread de entrada al calcular la TIR
+// neta. El coste del borrow NO va aquí: se calcula solo, por situación.
+const COST_PCT = 0;
+
+const TICK_MS = 500;                  // latido del board (contadores, alarmas, planificador)
+const BORROW_REFRESH_MS = 5*60*1000;  // ib-borrow-rate solo escribe unas pocas veces al día
+const FETCH_TIMEOUT_MS = 15000;       // una consulta colgada no debe bloquear las siguientes
+const ALARM_LOOP_MS = 1300;
+const BASE_TITLE = document.title;
+
+// ════════════════════════════════════════════════════════════════
+// PREFERENCIAS GUARDADAS EN EL NAVEGADOR
+// Umbrales editados, alarmas armadas, orden y refresco sobreviven a
+// una recarga. Si localStorage no está disponible, simplemente no se
+// guardan.
+// ════════════════════════════════════════════════════════════════
+const LS_KEY = 'board-arbitraje:v1';
+function loadPrefs(){
+  const base = { thresholds:{}, armed:{}, order:'spread', interval:'10000' };
+  try{
+    const saved = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
+    return Object.assign(base, saved && typeof saved === 'object' ? saved : {});
+  }catch(e){ return base; }
+}
+function savePrefs(){
+  try{ localStorage.setItem(LS_KEY, JSON.stringify(prefs)); }catch(e){}
+}
+let prefs = loadPrefs();
+if(!prefs.thresholds || typeof prefs.thresholds !== 'object') prefs.thresholds = {};
+if(!prefs.armed || typeof prefs.armed !== 'object') prefs.armed = {};
+
+// Aplica los umbrales guardados encima de los de la configuración,
+// recordando los originales para poder restablecerlos.
+function applyPrefsToSituations(){
+  SITUATIONS.forEach(sit => {
+    sit._def = { threshold: sit.threshold, thresholdExit: sit.thresholdExit };
+    const p = prefs.thresholds[sit.id];
+    if(p){
+      if(typeof p.entry === 'number' && !isNaN(p.entry)) sit.threshold = p.entry;
+      if(typeof p.exit === 'number' && !isNaN(p.exit)) sit.thresholdExit = p.exit;
+    }
+  });
+}
+
+// ════════════════════════════════════════════════════════════════
+// ESTADO
+// ════════════════════════════════════════════════════════════════
+let quotes = {};            // symbol -> última fila de cotización
+let lastFetchAttempt = 0;
+let lastFetchOk = 0;        // 0 = todavía no ha habido ninguna consulta buena
+let lastFetchError = null;  // mensaje del último fallo, o null si la última fue bien
+let fetching = false;
+let realtimeOn = false;
 
 // symbol -> fila de borrow_rates_latest | null (consultado pero sin
-// dato) | undefined (aún no consultado). Se distingue null/undefined
-// para poder pintar "sin datos" solo cuando de verdad se ha comprobado.
+// dato) | undefined (aún no consultado).
 let borrowCache = {};
+let lastBorrowAttempt = 0;
 
-async function refreshBorrowCache(){
-  const shortSymbols = [...new Set(SITUATIONS.filter(s => s.acquirerSymbol).map(s => s.acquirerSymbol))];
-  if(!shortSymbols.length) return;
+let rows = {};              // id -> { el, refs..., cache }
+let lastComputedList = [];
+let boardHover = false;     // no se reordena con el puntero encima del board
 
-  try{
-    const { data, error } = await db
-      .from('borrow_rates_latest')
-      .select('*')
-      .in('symbol', shortSymbols);
-    if(error) throw error;
+// Alarmas. Cada lado de cada fila (id-entry / id-exit) se arma por
+// separado. En cuanto se cumple la condición, el aviso suena EN BUCLE
+// —no se detiene solo aunque la condición deje de cumplirse— hasta que
+// el usuario lo desactiva manualmente.
+const soundArmed = prefs.armed;   // { [key]: true }
+let alarmActive = {};             // { [key]: { text } } -> sonando ahora
+let lastBeep = 0;
+let sharedAudioCtx = null;
+let notifications = {};
+let tickCount = 0;
 
-    const nuevo = {};
-    shortSymbols.forEach(sym => { nuevo[sym] = null; }); // por defecto: consultado, sin fila
-    (data||[]).forEach(row => { nuevo[row.symbol] = row; });
-    borrowCache = nuevo;
-  }catch(e){
-    console.error('Error consultando borrow_rates_latest:', e.message);
-    // No se toca borrowCache: se queda con el último dato bueno que
-    // hubiera en vez de borrarlo por un fallo puntual de red.
-  }
-
-  // Repinta las filas ya calculadas con el borrow actualizado, sin
-  // tener que volver a pedir cotizaciones a Supabase.
-  if(lastComputedList.length){
-    document.getElementById('board-body').innerHTML =
-      lastComputedList.map(c => renderRow(c.sit, c)).join('');
-  }
+// ════════════════════════════════════════════════════════════════
+// UTILIDADES
+// ════════════════════════════════════════════════════════════════
+function cleanQuote(v){
+  const n = parseFloat(v);
+  if(isNaN(n) || n === INVALID_TICK) return NaN;
+  return n;
 }
-
-// Tag de borrow para una fila: "Borrow SYMBOL: X.XX%" si hay dato, o un
-// aviso en ámbar "⚠ borrow SYMBOL: sin datos" si no lo hay (o si aún no
-// se ha consultado). Las situaciones sin pata corta (type:'fixed') no
-// llevan ningún tag.
-function borrowTag(sit){
-  if(!sit.acquirerSymbol) return '';
-  const datos = borrowCache[sit.acquirerSymbol];
-  if(!datos || datos.fee_rate === null || datos.fee_rate === undefined){
-    return `<span class="s-tag borrow warn">⚠ borrow ${sit.acquirerSymbol}: sin datos</span>`;
-  }
-  return `<span class="s-tag borrow">borrow ${sit.acquirerSymbol}: ${Number(datos.fee_rate).toFixed(2)}%</span>`;
+function fmtPct(n,d=2){ return (n*100).toFixed(d)+' %'; }
+function fmtPx(n){
+  if(isNaN(n)) return '–';
+  const a = Math.abs(n);
+  return n.toFixed(a < 1 ? 4 : a < 10 ? 3 : 2);
 }
+function fmtAge(ms){
+  if(ms < 1000) return 'justo ahora';
+  if(ms < 60000) return `hace ${Math.round(ms/1000)}s`;
+  if(ms < 3600000) return `hace ${Math.round(ms/60000)} min`;
+  return `hace ${Math.round(ms/3600000)} h`;
+}
+function tiempoDesde(iso){
+  if(!iso) return {texto:'sin datos', stale:true};
+  const ms = Date.now()-new Date(iso).getTime();
+  return { texto: fmtAge(ms), stale: ms > STALE_MS };
+}
+function esc(s){
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function stampOf(q){ return q ? (q.ib_timestamp || q.inserted_at || null) : null; }
 
-// Convierte un precio entre divisas con la cotización del par USD.CAD
-// (bid/ask en CAD por 1 USD). Se elige SIEMPRE el lado del par que da
-// el valor más bajo en la divisa de destino: esta función solo se usa
-// para valorar la pata que se RECIBE en el canje, así que ser
-// conservador aquí significa subestimar el spread y no disparar nunca
-// una señal por el lado bueno del tipo de cambio. Es el mismo criterio
-// que usa _fx_convertir en el monitor de Python, para que board y
-// alertas de Discord no den números distintos.
+// Convierte un precio entre divisas con la cotización de un par
+// (bid/ask = unidades de `quote` por 1 de `base`; por defecto USD/CAD).
+// Se elige SIEMPRE el lado del par que da el valor más bajo en la
+// divisa de destino: solo se usa para valorar lo que se RECIBE en el
+// canje, así que ser conservador aquí significa subestimar el spread y
+// no disparar nunca una señal por el lado bueno del tipo de cambio. Es
+// el mismo criterio que usa _fx_convertir en el monitor de Python, para
+// que board y alertas de Discord no den números distintos.
 //
 // Devuelve NaN si no hay tipo de cambio: sin él, la fila se queda en
 // "sin datos" en vez de mostrar un spread inventado que mezcla divisas.
-//
-// Es genérica para cualquier par: `base`/`quote` describen cómo cotiza
-// el par (bid/ask = unidades de `quote` por 1 de `base`). Por defecto
-// USD/CAD, para las situaciones antiguas que no lo indican.
 function fxConvert(price, from, to, fx, base = 'USD', quote = 'CAD'){
   if(isNaN(price)) return NaN;
   if(from === to) return price;
@@ -493,60 +644,47 @@ function fxConvert(price, from, to, fx, base = 'USD', quote = 'CAD'){
   }
   return NaN;
 }
-
-// ¿El efectivo de una situación ratio_cash está en una divisa distinta
-// de la de cotización de sus dos patas? (p. ej. ACB/OGI cotizando en USD
-// con efectivo en CAD). En ese caso hace falta el par de divisas.
-function needsCashFx(sit){
-  return sit.type === 'ratio_cash' && !!sit.cashCurrency && !!sit.currency && sit.cashCurrency !== sit.currency;
-}
-
-// Tag informativo opcional de una situación (sit.infoTag): qué opción
-// de la contraprestación se modela, estimaciones incluidas, etc.
-function infoTag(sit){
-  return sit.infoTag ? `<span class="s-tag info">${sit.infoTag}</span>` : '';
-}
-
-// Símbolo del par de divisas de una situación ratio_fx (por defecto el
-// USD.CAD global de FX_SYMBOL).
 function fxSymbolOf(sit){ return sit.fxSymbol || FX_SYMBOL; }
 
-// Ratio de canje con collar dado un precio de referencia del adquirente
-// (bid o ask, según la pata) y el escenario de VWAP configurado en la
-// propia situación (sit.vwapScenario). 'flotante' usa el precio actual
-// como proxy del VWAP de 20 días, recortando a los ratios fijos del
-// collar si el precio sale de la banda [collarLow, collarHigh].
-//
-// Ahora mismo ninguna situación activa es de tipo 'ratio_cash_collar':
-// se conserva para cuando vuelva a hacer falta.
-function computeCollarRatio(sit, precioAdquirente){
-  const scenario = sit.vwapScenario || 'flotante';
-  if(scenario === 'alto') return sit.ratioAtHigh;
-  if(scenario === 'bajo') return sit.ratioAtLow;
-  if(isNaN(precioAdquirente) || precioAdquirente<=0) return NaN;
-  if(precioAdquirente >= sit.collarHigh) return sit.ratioAtHigh;
-  if(precioAdquirente <= sit.collarLow) return sit.ratioAtLow;
-  return sit.stockValueTarget / precioAdquirente;
+// Divisas de una situación. `currency` (o `targetCurrency`) es la
+// divisa en la que cotiza el objetivo y en la que se expresa el spread;
+// la pata corta y el efectivo se convierten a ella si están en otra.
+function currenciesOf(sit){
+  const cur = sit.targetCurrency || sit.currency || 'USD';
+  return { cur, aCur: sit.acquirerCurrency || cur, cCur: sit.cashCurrency || cur };
+}
+function usesFx(sit){
+  const { cur, aCur, cCur } = currenciesOf(sit);
+  if(sit.type === 'fixed') return false;
+  if(sit.acquirerSymbol && aCur !== cur) return true;
+  return sit.type === 'ratio_cash' && cCur !== cur;
 }
 
-// Días hasta la fecha de cierre estimada de una situación (nunca menor
-// que 1, para evitar divisiones por cero o exponentes absurdos si la
-// fecha ya se alcanzó o quedan horas).
+function symbolsNeeded(){
+  const set = new Set();
+  SITUATIONS.forEach(s => {
+    set.add(s.targetSymbol);
+    if(s.acquirerSymbol) set.add(s.acquirerSymbol);
+    if(usesFx(s)) set.add(fxSymbolOf(s));   // el par de divisas solo se pide si hace falta
+  });
+  return [...set];
+}
+
+// Días hasta la fecha de cierre estimada (nunca menos de 1, para evitar
+// exponentes absurdos). `expired` indica que la fecha ya pasó: entonces
+// la TIR no se calcula, porque anualizar a 1 día no significa nada.
 function daysToMerger(sit){
-  if(!sit.mergerDate) return NaN;
+  if(!sit.mergerDate) return { days: NaN, expired: false };
   const ms = new Date(sit.mergerDate + 'T00:00:00').getTime() - Date.now();
-  return Math.max(1, Math.ceil(ms/86400000));
+  return { days: Math.max(1, Math.ceil(ms/86400000)), expired: ms < -86400000 };
 }
 
-// Anualiza un retorno simple (en %) al horizonte de `days` días, de forma
-// compuesta, como una TIR aproximada: cuánto rendiría por año si se
-// pudiera repetir esa misma operación al mismo ritmo.
+// Anualiza un retorno simple (en %) al horizonte de `days` días, de
+// forma compuesta, como una TIR aproximada.
 //
 // OJO al comparar filas: a pocos días del cierre la anualización dispara
-// la cifra (un 0,4% a 6 días son ~27% anualizados), así que la columna
-// TIR no sirve para comparar una situación que cierra la semana que
-// viene con otra que cierra en diciembre. El board se ordena por spread
-// de entrada, no por TIR, justamente por esto.
+// la cifra (un 0,4% a 6 días son ~27% anualizados). El orden "Spread"
+// del board usa el spread de entrada, no la TIR, justamente por esto.
 function annualizedReturn(pct, days){
   if(isNaN(pct) || isNaN(days)) return NaN;
   const d = Math.max(days||1, 1);
@@ -554,42 +692,564 @@ function annualizedReturn(pct, days){
   if(base <= 0) return -100;
   return (Math.pow(base, 365/d) - 1) * 100;
 }
-
-// Formatea una fecha estimada de cierre (YYYY-MM-DD) como "15 dic 2026".
 function fmtMergerDate(dateStr){
   if(!dateStr) return '';
   const d = new Date(dateStr + 'T00:00:00');
   return d.toLocaleDateString('es-ES', { day:'numeric', month:'short', year:'numeric' }).replace('.', '');
 }
 
-let autoTimer = null;
-let lastComputedList = [];
+// ════════════════════════════════════════════════════════════════
+// CÁLCULO — una sola función para todos los tipos
+//
+// El valor de la contraprestación por acción del objetivo es siempre
+//     efectivo + ratio × precio del adquirente
+// expresado en la divisa del objetivo. Lo único que cambia por tipo es
+// qué partes existen:
+//   fixed       -> solo efectivo (offerPrice)
+//   ratio       -> solo acciones
+//   ratio_fx    -> solo acciones, con el adquirente en otra divisa
+//   ratio_cash  -> acciones + cashPerShare (que puede ir en otra divisa)
+// Para añadir un tipo nuevo basta con añadir su caso en `parts`.
+//
+// Entrada: se compra el objetivo al ask y se shortea el adquirente al
+// bid. Salida: se vende el objetivo al bid y se recompra el corto al ask.
+// ════════════════════════════════════════════════════════════════
+function compute(sit){
+  const t = quotes[sit.targetSymbol] || {};
+  const a = sit.acquirerSymbol ? (quotes[sit.acquirerSymbol] || {}) : null;
+  const { cur, aCur, cCur } = currenciesOf(sit);
+  const needFx = usesFx(sit);
+  const fx = needFx ? quotes[fxSymbolOf(sit)] : null;
+  const conv = (p, from) => fxConvert(p, from, cur, fx, sit.fxBase, sit.fxQuote);
 
-// Último spread (en %, ya multiplicado por 100) mostrado para cada
-// situación, para poder decidir si el nuevo valor sube o baja y así
-// disparar el resplandor con el color correcto en el próximo render.
-let lastShownSpread = {};   // { [situationId]: { in: number, out: number } }
+  const tBid = cleanQuote(t.bid), tAsk = cleanQuote(t.ask);
+  const aBid = a ? cleanQuote(a.bid) : NaN, aAsk = a ? cleanQuote(a.ask) : NaN;
 
-// ── Aviso sonoro por situación ──
-// Cada fila se "arma" de forma independiente. En cuanto su spread de
-// entrada supera el umbral, el aviso suena EN BUCLE indefinidamente
-// —no se detiene solo aunque la condición deje de cumplirse— hasta
-// que el usuario desactiva esa fila manualmente.
-let soundArmed = {};      // { [situationId]: boolean }
-let alarmInterval = {};   // { [situationId]: intervalId }
-const ALARM_LOOP_MS = 1300;
-let sharedAudioCtx = null;
-
-function getAudioCtx(){
-  if(!sharedAudioCtx){
-    sharedAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  function parts(aPrice){
+    let cash, stock = 0;
+    switch(sit.type){
+      case 'fixed':
+        // Sin precio definido (p. ej. una liquidación cuyo reparto aún
+        // no se conoce) la fila se queda en "sin datos".
+        cash = sit.offerPrice > 0 ? sit.offerPrice : NaN; break;
+      case 'ratio':
+      case 'ratio_fx':
+        cash = 0; break;
+      case 'ratio_cash':
+        cash = conv(Number(sit.cashPerShare), cCur); break;
+      default:
+        return { total: NaN, stock: NaN };
+    }
+    if(sit.type !== 'fixed') stock = sit.ratio * conv(aPrice, aCur);
+    return { total: cash + stock, stock };
   }
-  if(sharedAudioCtx.state === 'suspended') sharedAudioCtx.resume();
-  return sharedAudioCtx;
+
+  const vIn = parts(aBid), vOut = parts(aAsk);
+  const inPct  = (!isNaN(vIn.total)  && tAsk > 0) ? vIn.total/tAsk  - 1 : NaN;
+  const outPct = (!isNaN(vOut.total) && tBid > 0) ? vOut.total/tBid - 1 : NaN;
+
+  // Frescura de la fila: el dato MÁS VIEJO de todas las patas (tipo de
+  // cambio incluido), no el más reciente. Un spread se calcula con
+  // todas, así que si una lleva horas sin tick el número está muerto
+  // aunque las demás coticen al segundo.
+  const stampsPorPata = [stampOf(t)];
+  if(a) stampsPorPata.push(stampOf(a));
+  if(needFx) stampsPorPata.push(stampOf(fx));
+  const stamps = stampsPorPata.filter(Boolean).map(x => new Date(x).getTime());
+  const masViejo = stamps.length ? new Date(Math.min(...stamps)).toISOString() : null;
+  const fr = tiempoDesde(masViejo);
+
+  // TIR bruta y neta. La neta descuenta COST_PCT y el coste de mantener
+  // el corto hasta el cierre: fee anual × días/365 sobre el nominal
+  // shorteado, expresado en % del nominal comprado.
+  const { days, expired } = daysToMerger(sit);
+  const hasIn = !isNaN(inPct);
+  const grossTir = hasIn && !expired ? annualizedReturn(inPct*100, days) : NaN;
+  const hasShort = !!sit.acquirerSymbol;
+  const b = hasShort ? borrowCache[sit.acquirerSymbol] : null;
+  const fee = b && b.fee_rate !== null && b.fee_rate !== undefined ? Number(b.fee_rate) : NaN;
+  let netTir = NaN, borrowCostPct = NaN;
+  if(hasIn && !expired && !isNaN(days)){
+    if(!hasShort){
+      borrowCostPct = 0;
+      netTir = annualizedReturn(inPct*100 - COST_PCT, days);
+    } else if(!isNaN(fee)){
+      borrowCostPct = (vIn.stock/tAsk) * fee * days/365;
+      netTir = annualizedReturn(inPct*100 - borrowCostPct - COST_PCT, days);
+    }
+  }
+
+  const live = !fr.stale;
+  const hit = hasIn && (inPct*100) >= sit.threshold;
+  const exitHit = !isNaN(outPct) && (outPct*100) <= sit.thresholdExit;
+
+  return { sit, inPct, outPct, t, a, fx, needFx, cur, tBid, tAsk, aBid, aAsk,
+           value: vIn.total, fr, live, hit, exitHit, days, expired,
+           grossTir, netTir, borrowCostPct, hasShort, fee,
+           aExch: a ? a.primary_exchange : null, tExch: t.primary_exchange };
 }
 
+// ════════════════════════════════════════════════════════════════
+// DATOS
+// ════════════════════════════════════════════════════════════════
+function withTimeout(promise, ms){
+  return Promise.race([
+    promise,
+    new Promise((_, rej) => setTimeout(() => rej(new Error('tiempo de espera agotado')), ms)),
+  ]);
+}
+
+async function fetchAllQuotes(symbols){
+  const { data, error } = await withTimeout(
+    db.from('latest_quotes_by_symbol').select('*').in('symbol', symbols), FETCH_TIMEOUT_MS);
+  if(error) throw error;
+  const bySymbol = {};
+  (data||[]).forEach(r => bySymbol[r.symbol] = r);
+  return bySymbol;
+}
+
+async function updateBoard(){
+  if(fetching) return;
+  lastFetchAttempt = Date.now();
+  if(!SITUATIONS.length){ render(true); return; }
+  fetching = true;
+  try{
+    quotes = await fetchAllQuotes(symbolsNeeded());
+    lastFetchOk = Date.now();
+    lastFetchError = null;
+  }catch(e){
+    // No se tocan las cotizaciones: se queda lo último que hubiera, pero
+    // el fallo se enseña arriba y las filas se atenúan solas en cuanto
+    // sus datos superan STALE_MS.
+    lastFetchError = (e && e.message) || String(e);
+    console.error('Error al consultar datos:', lastFetchError);
+  }finally{
+    fetching = false;
+  }
+  render(true);
+}
+
+// Borrow rate desde `borrow_rates_latest` —la misma tabla que mantiene
+// ib-borrow-rate y que usa ib_arbitrage_monitor.py—. El board solo LEE
+// esa tabla, nunca escribe en ella. Todas las situaciones con
+// `acquirerSymbol` tienen a esa pata como pata CORTA.
+async function refreshBorrowCache(){
+  lastBorrowAttempt = Date.now();
+  const shortSymbols = [...new Set(SITUATIONS.filter(s => s.acquirerSymbol).map(s => s.acquirerSymbol))];
+  if(!shortSymbols.length) return;
+  try{
+    const { data, error } = await withTimeout(
+      db.from('borrow_rates_latest').select('*').in('symbol', shortSymbols), FETCH_TIMEOUT_MS);
+    if(error) throw error;
+    const nuevo = {};
+    shortSymbols.forEach(sym => { nuevo[sym] = null; }); // por defecto: consultado, sin fila
+    (data||[]).forEach(row => { nuevo[row.symbol] = row; });
+    borrowCache = nuevo;
+  }catch(e){
+    // Se conserva el último dato bueno en vez de borrarlo por un fallo puntual.
+    console.error('Error consultando borrow_rates_latest:', (e && e.message) || e);
+  }
+  render(false);
+}
+
+// Tiempo real (opcional, ver REALTIME_TABLE). Cada cambio se funde con
+// la última fila conocida del símbolo, ignorando campos nulos, por si
+// la tabla guarda ticks parciales (solo bid o solo ask).
+let rtPending = false;
+function startRealtime(){
+  if(!REALTIME_TABLE || !SITUATIONS.length) return;
+  try{
+    db.channel('board-quotes')
+      .on('postgres_changes', { event:'*', schema:'public', table: REALTIME_TABLE }, payload => {
+        const row = payload && payload.new;
+        if(!row || !row.symbol || !symbolsNeeded().includes(row.symbol)) return;
+        const merged = Object.assign({}, quotes[row.symbol]);
+        Object.keys(row).forEach(k => { if(row[k] !== null && row[k] !== undefined) merged[k] = row[k]; });
+        quotes[row.symbol] = merged;
+        if(!rtPending){
+          rtPending = true;
+          setTimeout(() => { rtPending = false; render(true); }, 50);
+        }
+      })
+      .subscribe(status => { realtimeOn = (status === 'SUBSCRIBED'); updateStatus(); });
+  }catch(e){
+    console.error('No se pudo activar el tiempo real:', (e && e.message) || e);
+  }
+}
+
+// Configuración desde Supabase (opcional, ver SITUATIONS_TABLE).
+async function loadSituationsFromDb(){
+  if(!SITUATIONS_TABLE) return;
+  try{
+    const { data, error } = await withTimeout(
+      db.from(SITUATIONS_TABLE).select('*').order('sort_order'), FETCH_TIMEOUT_MS);
+    if(error) throw error;
+    if(!data || !data.length) throw new Error('la tabla está vacía');
+    const toSit = r => Object.assign({}, r.config, { id: r.id });
+    SITUATIONS = data.filter(r => !r.archived).map(toSit);
+    STATIC_SITUATIONS = data.filter(r => r.archived).map(toSit);
+  }catch(e){
+    console.error(`No se pudo cargar "${SITUATIONS_TABLE}"; se usa la configuración del archivo:`, (e && e.message) || e);
+  }
+}
+
+// ════════════════════════════════════════════════════════════════
+// PINTADO — las filas se crean UNA vez y después solo se actualizan
+// los valores que cambian. Así un refresco nunca pisa un umbral que se
+// está escribiendo ni roba el foco del teclado.
+// ════════════════════════════════════════════════════════════════
+function acquirerTag(sit, aExch){
+  return sit.acquirerSymbol
+    ? `<span class="s-tag">${esc(sit.acquirerSymbol)}${aExch ? ' · '+esc(aExch) : ''}</span>`
+    : `<span class="s-tag">${esc(sit.cashTag || 'OPA en efectivo')}</span>`;
+}
+// Aviso en las operaciones con las dos patas en divisas distintas: el
+// spread mostrado es el de ahora mismo y queda riesgo de tipo de cambio
+// abierto hasta el cierre.
+function fxTag(sit){
+  if(sit.type !== 'ratio_fx') return '';
+  return `<span class="s-tag fx">⚠ ${esc(sit.targetCurrency)}/${esc(sit.acquirerCurrency)} · riesgo divisa</span>`;
+}
+function infoTag(sit){
+  return sit.infoTag ? `<span class="s-tag info">${esc(sit.infoTag)}</span>` : '';
+}
+function borrowTag(sit){
+  if(!sit.acquirerSymbol) return '';
+  const datos = borrowCache[sit.acquirerSymbol];
+  if(!datos || datos.fee_rate === null || datos.fee_rate === undefined){
+    return `<span class="s-tag borrow warn">⚠ borrow ${esc(sit.acquirerSymbol)}: sin datos</span>`;
+  }
+  return `<span class="s-tag borrow">borrow ${esc(sit.acquirerSymbol)}: ${Number(datos.fee_rate).toFixed(2)}%</span>`;
+}
+
+function tagsHtml(c){
+  const sit = c.sit;
+  return `<span class="s-tag">${esc(sit.targetSymbol)}${c.tExch ? ' · '+esc(c.tExch) : ''}</span>`
+    + acquirerTag(sit, c.aExch) + fxTag(sit) + infoTag(sit) + borrowTag(sit);
+}
+
+// Precios de cada pata (bid / ask) y valor de la contraprestación, para
+// poder comprobar de un vistazo si un spread raro es real o es una
+// horquilla rota.
+function quotesHtml(c){
+  const sit = c.sit;
+  const leg = (sym, bid, ask) => `<span>${esc(sym)} <b>${fmtPx(bid)}</b> / <b>${fmtPx(ask)}</b></span>`;
+  let h = leg(sit.targetSymbol, c.tBid, c.tAsk);
+  if(sit.acquirerSymbol) h += leg(sit.acquirerSymbol, c.aBid, c.aAsk);
+  if(c.needFx){
+    const base = sit.fxBase || 'USD', quote = sit.fxQuote || 'CAD';
+    h += leg(`${base}.${quote}`, c.fx ? cleanQuote(c.fx.bid) : NaN, c.fx ? cleanQuote(c.fx.ask) : NaN);
+  }
+  h += `<span class="q-val">${sit.valueEstimated ? 'valor ≈' : 'valor'} <b>${fmtPx(c.value)}</b> ${esc(c.cur)}</span>`;
+  return h;
+}
+
+function tirHtml(c){
+  const sit = c.sit;
+  const label = '<span class="cell-label">TIR</span>';
+  const dateTxt = sit.mergerDate
+    ? fmtMergerDate(sit.mergerDate) + (sit.mergerDateEstimated ? ' · est.' : '') : '';
+  if(c.expired){
+    return `${label}<div class="tir-empty">–</div><div class="tir-date warn">${dateTxt} · fecha pasada</div>`;
+  }
+  if(isNaN(c.grossTir)) return `${label}<div class="tir-empty">–</div>`;
+  const approx = (sit.mergerDateEstimated || sit.valueEstimated) ? '≈ ' : '';
+  const sign = v => (v >= 0 ? '+' : '') + v.toFixed(1) + '%';
+  const hasNet = !isNaN(c.netTir);
+  const main = hasNet ? c.netTir : c.grossTir;
+  const color = main >= 0 ? 'var(--green)' : 'var(--red)';
+  let sub = '';
+  if(c.hasShort){
+    sub = hasNet ? `neta · bruta ${sign(c.grossTir)}` : 'bruta · sin borrow';
+  } else if(COST_PCT > 0){
+    sub = `neta · bruta ${sign(c.grossTir)}`;
+  }
+  const title = (sit.mergerDateEstimated ? 'Fecha de cierre estimada. ' : '')
+    + (sit.valueEstimated ? 'Parte de la contraprestación es un valor estimado. ' : '')
+    + (c.hasShort && hasNet ? `Coste de borrow hasta el cierre: ${c.borrowCostPct.toFixed(2)} % del nominal comprado.` : '');
+  return `${label}<div class="tir-value" style="color:${color};" title="${esc(title)}">${approx}${sign(main)}</div>`
+    + (sub ? `<div class="tir-sub">${sub}</div>` : '')
+    + `<div class="tir-date">${dateTxt}</div>`;
+}
+
+function sideHtml(sit, kind){
+  const exit = kind === 'exit';
+  const key = `${sit.id}-${kind}`;
+  const nombre = exit ? 'salida' : 'entrada';
+  return `
+      <div class="s-side">
+        <span class="cell-label">${exit ? 'Salida' : 'Entrada'}</span>
+        <div class="side-spread pending" data-f="${exit ? 'out' : 'in'}">sin datos</div>
+        <div class="side-ctrl">
+          <input class="th-input" type="number" step="0.1" data-th="${kind}" value="${Number(exit ? sit.thresholdExit : sit.threshold)}"
+            aria-label="Umbral de ${nombre} de ${esc(sit.targetSymbol)}, en %">
+          <button class="sound-btn ${exit ? 'exit' : ''}" id="sound-${esc(key)}" data-sound="${esc(key)}" aria-pressed="false"
+            aria-label="Alarma de ${nombre} de ${esc(sit.targetSymbol)}"
+            title="Avisar con sonido en bucle cuando el spread de ${nombre} ${exit ? 'cruce' : 'supere'} el umbral (suena hasta que lo desactives)">🔔</button>
+        </div>
+      </div>`;
+}
+
+function createRow(sit){
+  const el = document.createElement('div');
+  el.className = 'situation';
+  el.id = 'row-' + sit.id;
+  el.tabIndex = 0;
+  el.setAttribute('role', 'link');
+  el.innerHTML = `
+      <div class="s-name">
+        <div class="s-pair">${esc(sit.targetName)} <span class="arrow">→</span> ${esc(sit.acquirerName)}</div>
+        <div class="s-tags" data-f="tags"></div>
+        <div class="s-quotes" data-f="quotes"></div>
+        <div class="s-meta" data-f="meta"></div>
+      </div>
+      ${sideHtml(sit, 'entry')}
+      ${sideHtml(sit, 'exit')}
+      <div class="s-tir" data-f="tir"></div>`;
+
+  // La fila entera lleva al detalle, salvo si el click (o el Enter)
+  // viene de un control: umbrales y alarmas nunca abren el detalle.
+  const interactivo = ev => ev.target.closest('input, button, label, select');
+  el.addEventListener('click', ev => {
+    const btn = ev.target.closest('[data-sound]');
+    if(btn){ ev.preventDefault(); toggleSound(btn.dataset.sound); return; }
+    if(interactivo(ev)) return;
+    window.location.href = sit.detailUrl;
+  });
+  el.addEventListener('keydown', ev => {
+    if(ev.key !== 'Enter' && ev.key !== ' ') return;
+    if(interactivo(ev)) return;
+    ev.preventDefault();
+    window.location.href = sit.detailUrl;
+  });
+  el.addEventListener('input', ev => {
+    const kind = ev.target.dataset && ev.target.dataset.th;
+    if(kind) updateThreshold(sit.id, kind, ev.target.value);
+  });
+
+  const f = name => el.querySelector(`[data-f="${name}"]`);
+  return {
+    el, tags: f('tags'), quotes: f('quotes'), meta: f('meta'), in: f('in'), out: f('out'), tir: f('tir'),
+    thEntry: el.querySelector('[data-th="entry"]'), thExit: el.querySelector('[data-th="exit"]'),
+    btnEntry: el.querySelector(`[data-sound="${sit.id}-entry"]`), btnExit: el.querySelector(`[data-sound="${sit.id}-exit"]`),
+    cache: {}, last: {},
+  };
+}
+
+function ensureRows(){
+  const body = document.getElementById('board-body');
+  const ids = new Set(SITUATIONS.map(s => s.id));
+  Object.keys(rows).forEach(id => { if(!ids.has(id)){ rows[id].el.remove(); delete rows[id]; } });
+  const vacio = body.querySelector('.board-empty');
+  if(vacio) vacio.remove();
+  SITUATIONS.forEach(sit => {
+    if(!rows[sit.id]){ rows[sit.id] = createRow(sit); body.appendChild(rows[sit.id].el); }
+  });
+}
+
+function setHtml(r, key, html){
+  if(r.cache[key] === html) return;
+  r.cache[key] = html;
+  r[key].innerHTML = html;
+}
+
+// Texto, color y resplandor de un spread. El resplandor (verde si sube,
+// rojo si baja) solo se dispara cuando el valor cambia de verdad
+// respecto al último mostrado.
+function setSpread(r, key, val, cls){
+  const el = r[key];
+  const has = !isNaN(val);
+  const text = has ? fmtPct(val) : 'sin datos';
+  const prev = r.last[key];
+  if(el.textContent !== text) el.textContent = text;
+  el.classList.toggle('pending', !has);
+  el.classList.toggle('up', has && cls === 'up');
+  el.classList.toggle('down', has && cls === 'down');
+  if(has && prev !== undefined && !isNaN(prev) && fmtPct(prev) !== text){
+    const up = val > prev;
+    el.style.setProperty('--glow-color', up ? 'rgba(46,224,163,.65)' : 'rgba(255,84,112,.65)');
+    el.style.setProperty('--glow-bg',    up ? 'rgba(46,224,163,.18)' : 'rgba(255,84,112,.18)');
+    el.classList.remove('value-flash');
+    void el.offsetWidth;                 // reinicia la animación
+    el.classList.add('value-flash');
+  }
+  r.last[key] = val;
+}
+
+function patchRow(c){
+  const r = rows[c.sit.id];
+  if(!r) return;
+  const id = c.sit.id;
+
+  setSpread(r, 'in',  c.inPct,  c.inPct >= 0 ? 'up' : 'down');
+  setSpread(r, 'out', c.outPct, c.outPct > 0 ? 'down' : 'up');
+  setHtml(r, 'tags', tagsHtml(c));
+  setHtml(r, 'quotes', quotesHtml(c));
+  setHtml(r, 'tir', tirHtml(c));
+  if(r.meta.textContent !== c.fr.texto) r.meta.textContent = c.fr.texto;
+
+  const hitLive = c.hit && c.live, exitLive = c.exitHit && c.live;
+  r.el.classList.toggle('armed', hitLive);
+  r.el.classList.toggle('armed-exit', exitLive && !hitLive);
+  r.el.classList.toggle('stale', !c.live);
+
+  evalAlarm(id+'-entry', hitLive,  `${c.sit.targetSymbol} entrada ${isNaN(c.inPct) ? '' : fmtPct(c.inPct)}`);
+  evalAlarm(id+'-exit',  exitLive, `${c.sit.targetSymbol} salida ${isNaN(c.outPct) ? '' : fmtPct(c.outPct)}`);
+
+  [['btnEntry', id+'-entry'], ['btnExit', id+'-exit']].forEach(([ref, key]) => {
+    r[ref].classList.toggle('active', !!soundArmed[key]);
+    r[ref].classList.toggle('alerting', !!alarmActive[key]);
+    r[ref].setAttribute('aria-pressed', soundArmed[key] ? 'true' : 'false');
+  });
+}
+
+// Orden de las filas. "Spread": por spread de entrada, de mayor a menor
+// (las que no tienen dato, al final). "Fijo": el orden de SITUATIONS.
+// Nunca se reordena con el puntero encima del board ni mientras se
+// edita un umbral, para que una fila no se mueva justo al ir a pulsarla.
+function applyOrder(list){
+  const body = document.getElementById('board-body');
+  const ae = document.activeElement;
+  if(boardHover || (ae && ae.classList && ae.classList.contains('th-input') && body.contains(ae))) return;
+  let order = list.slice();
+  if(prefs.order !== 'fixed'){
+    order.sort((x,y) => {
+      if(isNaN(x.inPct) && isNaN(y.inPct)) return 0;
+      if(isNaN(x.inPct)) return 1;
+      if(isNaN(y.inPct)) return -1;
+      return y.inPct - x.inPct;
+    });
+  }
+  const want = order.map(c => c.sit.id);
+  const have = [...body.children].map(n => n.id.replace(/^row-/, ''));
+  if(want.join('|') === have.join('|')) return;
+  want.forEach(id => { if(rows[id]) body.appendChild(rows[id].el); });
+}
+
+function render(reorder){
+  const body = document.getElementById('board-body');
+  if(!SITUATIONS.length){
+    if(!body.querySelector('.board-empty')){
+      body.innerHTML = '<div class="board-empty">No hay situaciones en seguimiento.</div>';
+      rows = {};
+    }
+    lastComputedList = [];
+    updateStatus();
+    return;
+  }
+  ensureRows();
+  lastComputedList = SITUATIONS.map(compute);
+  lastComputedList.forEach(patchRow);
+  if(reorder) applyOrder(lastComputedList);
+  updateStatus();
+}
+
+// Indicador de conexión: deja claro si lo que se ve es de ahora, si la
+// última consulta falló o si el refresco está parado.
+function updateStatus(){
+  const box = document.getElementById('status');
+  const txt = document.getElementById('status-text');
+  if(!box || !txt) return;
+  const now = Date.now();
+  const ms = intervalMs();
+  let cls = 'ok', text;
+  if(!SITUATIONS.length){
+    cls = ''; text = 'Sin situaciones en seguimiento';
+  } else if(lastFetchError){
+    cls = 'err';
+    text = `Sin conexión — ${lastFetchOk ? 'último dato bueno '+fmtAge(now-lastFetchOk) : 'aún no se ha recibido ningún dato'} · ${lastFetchError}`;
+  } else if(!lastFetchOk){
+    cls = ''; text = 'Conectando…';
+  } else if(ms === 0 && !realtimeOn){
+    cls = 'warn'; text = `Refresco en pausa · última consulta ${fmtAge(now-lastFetchOk)}`;
+  } else {
+    const caducadas = lastComputedList.filter(c => !c.live).length;
+    text = `${realtimeOn ? 'Tiempo real' : 'En vivo'} · actualizado ${fmtAge(now-lastFetchOk)}`;
+    if(caducadas){ cls = 'warn'; text += ` · ${caducadas} fila${caducadas>1?'s':''} con datos caducados`; }
+  }
+  box.className = 'status' + (cls ? ' '+cls : '');
+  if(txt.textContent !== text) txt.textContent = text;
+
+  const notice = document.getElementById('audio-notice');
+  if(notice) notice.classList.toggle('show', anyArmed() && !audioReady());
+}
+
+// Fila archivada: solo nombre, símbolos y navegación al hacer click.
+// No consulta Supabase, no calcula spreads y no tiene umbrales, alarmas
+// ni tag de borrow, a propósito.
+function renderStaticRow(sit){
+  const url = esc(sit.detailUrl);
+  return `
+    <div class="situation static-situation" id="row-${esc(sit.id)}" tabindex="0" role="link"
+      onclick="window.location.href='${url}'"
+      onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault(); window.location.href='${url}';}">
+      <div class="s-name">
+        <div class="s-pair">${esc(sit.targetName)} <span class="arrow">→</span> ${esc(sit.acquirerName)}</div>
+        <div class="s-tags">
+          <span class="s-tag">${esc(sit.targetSymbol)}</span>
+          ${acquirerTag(sit, null)}
+          ${infoTag(sit)}
+        </div>
+      </div>
+    </div>
+  `;
+}
+function renderStaticBoard(){
+  const el = document.getElementById('static-board');
+  const vacio = !STATIC_SITUATIONS.length;
+  // Sin archivadas no se muestra ni el encabezado ni el bloque.
+  document.getElementById('static-heading').style.display = vacio ? 'none' : '';
+  el.style.display = vacio ? 'none' : '';
+  el.innerHTML = STATIC_SITUATIONS.map(sit => renderStaticRow(sit)).join('');
+}
+
+// ════════════════════════════════════════════════════════════════
+// UMBRALES
+// Se leen con parseFloat, sin redondear: hay deals que se mueven en
+// décimas de punto, y redondear a entero dejaría esos umbrales
+// inservibles. El input nunca se reescribe desde el código mientras se
+// teclea, y cada cambio se guarda en el navegador.
+// ════════════════════════════════════════════════════════════════
+function updateThreshold(id, kind, val){
+  const sit = SITUATIONS.find(s => s.id === id);
+  if(!sit) return;
+  const num = parseFloat(val);
+  if(kind === 'entry') sit.threshold = isNaN(num) ? 0 : num;
+  else sit.thresholdExit = isNaN(num) ? 0 : num;
+  prefs.thresholds[id] = { entry: sit.threshold, exit: sit.thresholdExit };
+  savePrefs();
+  render(false);
+}
+function resetThresholds(){
+  SITUATIONS.forEach(sit => {
+    if(sit._def){ sit.threshold = sit._def.threshold; sit.thresholdExit = sit._def.thresholdExit; }
+    const r = rows[sit.id];
+    if(r){ r.thEntry.value = sit.threshold; r.thExit.value = sit.thresholdExit; }
+  });
+  prefs.thresholds = {};
+  savePrefs();
+  render(false);
+}
+
+// ════════════════════════════════════════════════════════════════
+// ALARMAS: sonido en bucle + notificación de escritorio + título
+// ════════════════════════════════════════════════════════════════
+function anyArmed(){ return Object.keys(soundArmed).some(k => soundArmed[k]); }
+function audioReady(){ return !!sharedAudioCtx && sharedAudioCtx.state === 'running'; }
+
+// Solo puede crearse/reanudarse dentro de un gesto del usuario: por eso
+// tras recargar con alarmas armadas se muestra el aviso de "sonido
+// bloqueado" hasta el primer click o tecla.
+function getAudioCtx(){
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if(!AC) return null;
+  if(!sharedAudioCtx) sharedAudioCtx = new AC();
+  if(sharedAudioCtx.state === 'suspended') sharedAudioCtx.resume().then(updateStatus, () => {});
+  return sharedAudioCtx;
+}
 function beep(freq, delay, duration){
-  const ac = getAudioCtx();
+  const ac = sharedAudioCtx;
+  if(!ac || ac.state !== 'running') return;
   const start = ac.currentTime + delay;
   const o = ac.createOscillator();
   const g = ac.createGain();
@@ -602,433 +1262,131 @@ function beep(freq, delay, duration){
   o.start(start);
   o.stop(start + duration + 0.05);
 }
-
 function playAlertSound(){
   // Dos tonos ascendentes, igual que la señal de entrada del monitor detallado.
   beep(740, 0,   0.28);
   beep(1180, 0.16, 0.32);
 }
 
-function startAlarmLoop(id){
-  if(alarmInterval[id]) return; // ya está sonando
-  playAlertSound();
-  alarmInterval[id] = setInterval(playAlertSound, ALARM_LOOP_MS);
-}
-
-function stopAlarmLoop(id){
-  if(alarmInterval[id]){
-    clearInterval(alarmInterval[id]);
-    alarmInterval[id] = null;
-  }
-}
-
-function toggleSound(id, ev){
-  ev.preventDefault();
-  ev.stopPropagation();
-  soundArmed[id] = !soundArmed[id];
-  if(soundArmed[id]){
-    getAudioCtx(); // desbloquea el audio en el gesto del usuario
-  } else {
-    stopAlarmLoop(id); // desactivación manual: para el bucle si estaba sonando
-  }
-  // Refleja el nuevo estado en el botón sin esperar al próximo refresco de datos
-  const btn = document.getElementById('sound-'+id);
-  if(btn){
-    btn.classList.toggle('active', !!soundArmed[id]);
-    btn.classList.toggle('alerting', !!alarmInterval[id]);
-  }
-}
-
-function triggerSignalSound(id, isHit){
-  if(isHit && soundArmed[id]){
-    startAlarmLoop(id); // arranca el bucle; seguirá hasta apagado manual
-  }
-}
-
-// La fila entera es "clicable" para ir al detalle, pero si el click
-// (o el Enter) viene de un input, botón o label —umbrales, alarmas—
-// se ignora la navegación. Así los controles nunca abren el detalle,
-// incluso con las flechitas del spinner del <input type="number">.
-function goToDetail(ev, url){
-  if(ev.target.closest('input, button, label, select')) return;
-  window.location.href = url;
-}
-function goToDetailKey(ev, url){
-  if(ev.key !== 'Enter' && ev.key !== ' ') return;
-  if(ev.target.closest('input, button, label, select')) return;
-  ev.preventDefault();
-  window.location.href = url;
-}
-
-// Cambia el umbral de una situación desde el input de la fila. No
-// vuelve a consultar Supabase: recalcula con los últimos datos ya
-// cargados (lastComputedList) para no perder el foco del input.
-//
-// Se lee con parseFloat, sin redondear: hay deals que se mueven en
-// décimas de punto (NCSM/WFRD entra en 0,5 y sale en 0,1), y redondear
-// a entero dejaría esos umbrales inservibles en cuanto los tocaras.
-function updateThreshold(id, kind, val){
-  const sit = SITUATIONS.find(s => s.id === id);
-  if(!sit) return;
-  const num = parseFloat(val);
-  if(kind === 'entry') sit.threshold = isNaN(num) ? 0 : num;
-  else sit.thresholdExit = isNaN(num) ? 0 : num;
-  updateRowVisuals(id);
-}
-
-function updateRowVisuals(id){
-  const c = lastComputedList.find(x => x.sit.id === id);
-  if(!c) return;
-  const sit = c.sit;
-
-  const hit = !isNaN(c.inPct) && (c.inPct*100) >= sit.threshold;
-  const exitHit = !isNaN(c.outPct) && (c.outPct*100) <= sit.thresholdExit;
-  const live = !c.fr.stale;
-
-  triggerSignalSound(id+'-entry', hit && live);
-  triggerSignalSound(id+'-exit', exitHit && live);
-
-  const row = document.getElementById('row-'+id);
-  if(row){
-    row.classList.toggle('armed', hit && live);
-    row.classList.toggle('armed-exit', exitHit && live && !(hit && live));
-  }
-
-  const entryBtn = document.getElementById('sound-'+id+'-entry');
-  const exitBtn = document.getElementById('sound-'+id+'-exit');
-  if(entryBtn) entryBtn.classList.toggle('alerting', !!alarmInterval[id+'-entry']);
-  if(exitBtn) exitBtn.classList.toggle('alerting', !!alarmInterval[id+'-exit']);
-}
-
-function cleanQuote(v){
-  const n = parseFloat(v);
-  if(isNaN(n) || n === INVALID_TICK) return NaN;
-  return n;
-}
-
-function fmtPct(n,d=2){ return (n*100).toFixed(d)+' %'; }
-
-function tiempoDesde(iso){
-  if(!iso) return {texto:'sin datos', stale:true};
-  const ms = Date.now()-new Date(iso).getTime();
-  const stale = ms > STALE_MS;
-  if(ms<1000) return {texto:'justo ahora', stale};
-  if(ms<60000) return {texto:`hace ${Math.round(ms/1000)}s`, stale};
-  return {texto:`hace ${Math.round(ms/60000)} min`, stale};
-}
-
-async function fetchAllQuotes(symbols){
-  const { data, error } = await db
-    .from('latest_quotes_by_symbol')
-    .select('*')
-    .in('symbol', symbols);
-  if(error) throw error;
-  const bySymbol = {};
-  (data||[]).forEach(r => bySymbol[r.symbol] = r);
-  return bySymbol;
-}
-
-// Calcula, para un valor nuevo frente al último mostrado, qué clase de
-// resplandor debe llevar el elemento y con qué variables de color, ya
-// listas para insertar directamente en el HTML de la fila.
-function flashAttrs(id, field, newVal){
-  if(isNaN(newVal)) return '';
-  const prevStore = lastShownSpread[id];
-  const prev = prevStore ? prevStore[field] : undefined;
-  if(prev === undefined || isNaN(prev) || newVal === prev) return '';
-  const up = newVal > prev;
-  const color = up ? 'rgba(46,224,163,.65)' : 'rgba(255,84,112,.65)';
-  const bg    = up ? 'rgba(46,224,163,.18)' : 'rgba(255,84,112,.18)';
-  return ` value-flash" style="--glow-color:${color}; --glow-bg:${bg};`;
-}
-
-// Etiqueta de la segunda pata: el símbolo del adquirente, o —si la
-// operación es en efectivo y no hay adquirente cotizado— la etiqueta
-// de texto que traiga la situación.
-function acquirerTag(sit, aExch){
-  return sit.acquirerSymbol
-    ? `<span class="s-tag">${sit.acquirerSymbol}${aExch ? ' · '+aExch : ''}</span>`
-    : `<span class="s-tag">${sit.cashTag || 'OPA en efectivo'}</span>`;
-}
-
-// Aviso visible en las operaciones con las dos patas en divisas
-// distintas: el spread mostrado es el de ahora mismo y queda riesgo de
-// tipo de cambio abierto hasta el cierre.
-function fxTag(sit){
-  if(sit.type !== 'ratio_fx') return '';
-  return `<span class="s-tag fx">⚠ ${sit.targetCurrency}/${sit.acquirerCurrency} · riesgo divisa</span>`;
-}
-
-function renderRow(sit, computed){
-  const { inPct, outPct, aExch, tExch, fr } = computed;
-
-  const hasIn = !isNaN(inPct);
-  const inClass = !hasIn ? 'pending' : (inPct >= 0 ? 'up' : 'down');
-  const inText = hasIn ? fmtPct(inPct) : 'sin datos';
-  const inFlash = hasIn ? flashAttrs(sit.id, 'in', inPct) : '';
-
-  const hasOut = !isNaN(outPct);
-  const outClass = !hasOut ? 'pending' : (outPct > 0 ? 'down' : 'up');
-  const outText = hasOut ? fmtPct(outPct) : 'sin datos';
-  const outFlash = hasOut ? flashAttrs(sit.id, 'out', outPct) : '';
-
-  const hit = hasIn && (inPct*100) >= sit.threshold;
-  const exitHit = hasOut && (outPct*100) <= sit.thresholdExit;
-  const live = !fr.stale;
-
-  const entryArmedManually = !!soundArmed[sit.id+'-entry'];
-  const entryAlerting = !!alarmInterval[sit.id+'-entry'];
-  const exitArmedManually = !!soundArmed[sit.id+'-exit'];
-  const exitAlerting = !!alarmInterval[sit.id+'-exit'];
-
-  let borderClass = '';
-  if(hit && live) borderClass = 'armed';
-  else if(exitHit && live) borderClass = 'armed-exit';
-
-  const annPct = hasIn ? annualizedReturn(inPct*100, daysToMerger(sit)) : NaN;
-  const tirColor = isNaN(annPct) ? '' : (annPct>=0 ? 'var(--green)' : 'var(--red)');
-  const tirCell = !isNaN(annPct)
-    ? `<div class="tir-value" style="color:${tirColor};">${annPct>=0?'+':''}${annPct.toFixed(1)}%</div><div class="tir-date">${fmtMergerDate(sit.mergerDate)}</div>`
-    : `<div class="tir-empty">–</div>`;
-
-  return `
-    <div class="situation ${borderClass}" id="row-${sit.id}" tabindex="0" role="link"
-      onclick="goToDetail(event, '${sit.detailUrl}')" onkeydown="goToDetailKey(event, '${sit.detailUrl}')">
-      <div class="s-name">
-        <div class="s-pair">${sit.targetName} <span class="arrow">→</span> ${sit.acquirerName}</div>
-        <div class="s-tags">
-          <span class="s-tag">${sit.targetSymbol}${tExch ? ' · '+tExch : ''}</span>
-          ${acquirerTag(sit, aExch)}
-          ${fxTag(sit)}
-          ${infoTag(sit)}
-          ${borrowTag(sit)}
-        </div>
-        <div class="s-meta">${fr.texto}</div>
-      </div>
-
-      <div class="s-side">
-        <div class="side-spread ${inClass}${inFlash}">${inText}</div>
-        <div class="side-ctrl">
-          <input class="th-input" type="number" step="0.1" value="${sit.threshold}"
-            onclick="event.stopPropagation()" oninput="updateThreshold('${sit.id}','entry',this.value)">
-          <button class="sound-btn ${entryArmedManually?'active':''} ${entryAlerting?'alerting':''}" id="sound-${sit.id}-entry"
-            onclick="toggleSound('${sit.id}-entry', event)"
-            title="Avisar con sonido en bucle cuando el spread de entrada supere el umbral (suena hasta que lo desactives)">🔔</button>
-        </div>
-      </div>
-
-      <div class="s-side">
-        <div class="side-spread ${outClass}${outFlash}">${outText}</div>
-        <div class="side-ctrl">
-          <input class="th-input" type="number" step="0.1" value="${sit.thresholdExit}"
-            onclick="event.stopPropagation()" oninput="updateThreshold('${sit.id}','exit',this.value)">
-          <button class="sound-btn exit ${exitArmedManually?'active':''} ${exitAlerting?'alerting':''}" id="sound-${sit.id}-exit"
-            onclick="toggleSound('${sit.id}-exit', event)"
-            title="Avisar con sonido en bucle cuando el spread de salida cruce el umbral (suena hasta que lo desactives)">🔔</button>
-        </div>
-      </div>
-
-      <div class="s-tir">${tirCell}</div>
-    </div>
-  `;
-}
-
-// Fila archivada: solo nombre, símbolos y navegación al hacer click.
-// No consulta Supabase, no calcula spreads y no tiene umbrales ni
-// botones de alarma. Tampoco lleva tag de borrow, a propósito: es una
-// fila puramente de navegación, igual que antes.
-function renderStaticRow(sit){
-  return `
-    <div class="situation static-situation" id="row-${sit.id}" tabindex="0" role="link"
-      onclick="window.location.href='${sit.detailUrl}'"
-      onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault(); window.location.href='${sit.detailUrl}';}">
-      <div class="s-name">
-        <div class="s-pair">${sit.targetName} <span class="arrow">→</span> ${sit.acquirerName}</div>
-        <div class="s-tags">
-          <span class="s-tag">${sit.targetSymbol}</span>
-          ${acquirerTag(sit, null)}
-          ${infoTag(sit)}
-        </div>
-      </div>
-    </div>
-  `;
-}
-
-function renderStaticBoard(){
-  const el = document.getElementById('static-board');
-  const vacio = !STATIC_SITUATIONS.length;
-  // Sin archivadas no se muestra ni el encabezado ni el bloque.
-  document.getElementById('static-heading').style.display = vacio ? 'none' : '';
-  el.style.display = vacio ? 'none' : '';
-  el.innerHTML = STATIC_SITUATIONS.map(sit => renderStaticRow(sit)).join('');
-}
-
-async function updateBoard(){
-  const body = document.getElementById('board-body');
-
-  // Sin situaciones en seguimiento: mensaje de estado vacío y no se
-  // consulta Supabase.
-  if(!SITUATIONS.length){
-    lastComputedList = [];
-    body.innerHTML = '<div class="board-empty">No hay situaciones en seguimiento.</div>';
-    return;
-  }
-
+function notify(key, text){
   try{
-    const allSymbols = [...new Set(SITUATIONS.flatMap(s => s.acquirerSymbol ? [s.targetSymbol, s.acquirerSymbol] : [s.targetSymbol]))];
-    // El par de divisas solo se pide si alguna situación lo necesita.
-    SITUATIONS.filter(s => s.type === 'ratio_fx' || needsCashFx(s)).forEach(s => {
-      const fxSym = fxSymbolOf(s);
-      if(!allSymbols.includes(fxSym)) allSymbols.push(fxSym);
-    });
-    const bySymbol = await fetchAllQuotes(allSymbols);
+    if(!('Notification' in window) || Notification.permission !== 'granted') return;
+    const n = new Notification('Situaciones Especiales', { body: text, tag: key, requireInteraction: true });
+    n.onclick = () => { window.focus(); n.close(); };
+    notifications[key] = n;
+  }catch(e){}
+}
+function closeNotification(key){
+  try{ if(notifications[key]) notifications[key].close(); }catch(e){}
+  delete notifications[key];
+}
 
-    const computedList = SITUATIONS.map(sit => {
-      const t = bySymbol[sit.targetSymbol] || {};
-      let inPct = NaN, outPct = NaN, aExch = null, stampsPorPata = [];
-
-      if(sit.type === 'fixed'){
-        // OPA en efectivo: spread = precio de oferta fijo / ask (o bid) - 1
-        const ask = cleanQuote(t.ask);
-        const bid = cleanQuote(t.bid);
-        // Sin precio de oferta definido (p. ej. una liquidación cuyo
-        // reparto aún no se conoce) la fila se queda en "sin datos".
-        const offer = sit.offerPrice > 0 ? sit.offerPrice : NaN;
-        if(!isNaN(offer) && !isNaN(ask) && ask>0) inPct = offer/ask - 1;
-        if(!isNaN(offer) && !isNaN(bid) && bid>0) outPct = offer/bid - 1;
-        stampsPorPata = [t.ib_timestamp || t.inserted_at];
-      } else if(sit.type === 'ratio_cash'){
-        // Canje de acciones + cash fijo por acción (ratio constante):
-        // spread = (ratio*precio_adquirente + cashPerShare) / precio_objetivo - 1
-        const a = bySymbol[sit.acquirerSymbol] || {};
-        const aBid = cleanQuote(a.bid);
-        const aAsk = cleanQuote(a.ask);
-        const tBid = cleanQuote(t.bid);
-        const tAsk = cleanQuote(t.ask);
-        // Si el efectivo está en otra divisa que las cotizaciones, se
-        // convierte con el par de divisas (lado conservador); sin tipo
-        // de cambio queda NaN y la fila sale en "sin datos".
-        const cashFx = needsCashFx(sit);
-        const fx = cashFx ? bySymbol[fxSymbolOf(sit)] : null;
-        const cash = cashFx
-          ? fxConvert(sit.cashPerShare, sit.cashCurrency, sit.currency, fx, sit.fxBase, sit.fxQuote)
-          : sit.cashPerShare;
-        if(!isNaN(cash) && !isNaN(aBid) && !isNaN(tAsk) && tAsk>0) inPct = (sit.ratio*aBid + cash)/tAsk - 1;
-        if(!isNaN(cash) && !isNaN(aAsk) && !isNaN(tBid) && tBid>0) outPct = (sit.ratio*aAsk + cash)/tBid - 1;
-        aExch = a.primary_exchange;
-        stampsPorPata = [t.ib_timestamp || t.inserted_at, a.ib_timestamp || a.inserted_at];
-        if(cashFx) stampsPorPata.push(fx ? (fx.ib_timestamp || fx.inserted_at) : null);
-      } else if(sit.type === 'ratio_cash_collar'){
-        // Canje de acciones a ratio CON COLLAR (el ratio depende del precio
-        // del adquirente según sit.vwapScenario) + cash fijo por acción:
-        // spread = (ratio(precio)*precio_adquirente + cashPerShare) / precio_objetivo - 1
-        const a = bySymbol[sit.acquirerSymbol] || {};
-        const aBid = cleanQuote(a.bid);
-        const aAsk = cleanQuote(a.ask);
-        const tBid = cleanQuote(t.bid);
-        const tAsk = cleanQuote(t.ask);
-        if(!isNaN(aBid) && !isNaN(tAsk) && tAsk>0){
-          const ratioIn = computeCollarRatio(sit, aBid);
-          if(!isNaN(ratioIn)) inPct = (ratioIn*aBid + sit.cashPerShare)/tAsk - 1;
-        }
-        if(!isNaN(aAsk) && !isNaN(tBid) && tBid>0){
-          const ratioOut = computeCollarRatio(sit, aAsk);
-          if(!isNaN(ratioOut)) outPct = (ratioOut*aAsk + sit.cashPerShare)/tBid - 1;
-        }
-        aExch = a.primary_exchange;
-        stampsPorPata = [t.ib_timestamp || t.inserted_at, a.ib_timestamp || a.inserted_at];
-      } else if(sit.type === 'ratio_fx'){
-        // Canje de acciones puro con las dos patas en divisas distintas:
-        // el precio del adquirente se lleva a la divisa del objetivo con
-        // el par USD.CAD antes de calcular el spread. Si falta el tipo de
-        // cambio, fxConvert devuelve NaN y la fila queda en "sin datos"
-        // en vez de mostrar un número que mezcla divisas.
-        const a = bySymbol[sit.acquirerSymbol] || {};
-        const fx = bySymbol[fxSymbolOf(sit)];
-        const aBid = fxConvert(cleanQuote(a.bid), sit.acquirerCurrency, sit.targetCurrency, fx, sit.fxBase, sit.fxQuote);
-        const aAsk = fxConvert(cleanQuote(a.ask), sit.acquirerCurrency, sit.targetCurrency, fx, sit.fxBase, sit.fxQuote);
-        const tBid = cleanQuote(t.bid);
-        const tAsk = cleanQuote(t.ask);
-        if(!isNaN(aBid) && !isNaN(tAsk) && tAsk>0) inPct = (sit.ratio*aBid)/tAsk - 1;
-        if(!isNaN(aAsk) && !isNaN(tBid) && tBid>0) outPct = (sit.ratio*aAsk)/tBid - 1;
-        aExch = a.primary_exchange;
-        // El tipo de cambio cuenta como una pata más a efectos de
-        // frescura: si lleva horas sin actualizarse, el spread convertido
-        // es tan poco fiable como si lo estuviera una de las acciones.
-        stampsPorPata = [
-          t.ib_timestamp || t.inserted_at,
-          a.ib_timestamp || a.inserted_at,
-          fx ? (fx.ib_timestamp || fx.inserted_at) : null,
-        ];
-      } else {
-        // Canje de acciones puro: spread = ratio * precio del adquirente / precio del objetivo - 1
-        const a = bySymbol[sit.acquirerSymbol] || {};
-        const aBid = cleanQuote(a.bid);
-        const aAsk = cleanQuote(a.ask);
-        const tBid = cleanQuote(t.bid);
-        const tAsk = cleanQuote(t.ask);
-        if(!isNaN(aBid) && !isNaN(tAsk) && tAsk>0) inPct = (sit.ratio*aBid)/tAsk - 1;
-        if(!isNaN(aAsk) && !isNaN(tBid) && tBid>0) outPct = (sit.ratio*aAsk)/tBid - 1;
-        aExch = a.primary_exchange;
-        stampsPorPata = [t.ib_timestamp || t.inserted_at, a.ib_timestamp || a.inserted_at];
-      }
-
-      // Frescura de la fila: el dato MÁS VIEJO de las dos patas, no el
-      // más reciente. Un spread se calcula con ambas, así que si el
-      // adquirente lleva horas sin tick el número está muerto aunque el
-      // objetivo siga cotizando al segundo. Con Math.max esa pata
-      // congelada quedaría camuflada por la otra.
-      const stamps = stampsPorPata.filter(Boolean).map(x => new Date(x).getTime());
-      const masViejo = stamps.length ? new Date(Math.min(...stamps)).toISOString() : null;
-
-      const fr = tiempoDesde(masViejo);
-      const hit = !isNaN(inPct) && (inPct*100) >= sit.threshold;
-      const exitHit = !isNaN(outPct) && (outPct*100) <= sit.thresholdExit;
-      triggerSignalSound(sit.id+'-entry', hit && !fr.stale);
-      triggerSignalSound(sit.id+'-exit', exitHit && !fr.stale);
-
-      return { sit, inPct, outPct, aExch, tExch: t.primary_exchange, masViejo, fr };
-    });
-
-    // Orden por rentabilidad de entrada, de mayor a menor (las que no
-    // tienen dato válido se quedan al final).
-    computedList.sort((x,y)=>{
-      if(isNaN(x.inPct) && isNaN(y.inPct)) return 0;
-      if(isNaN(x.inPct)) return 1;
-      if(isNaN(y.inPct)) return -1;
-      return y.inPct - x.inPct;
-    });
-
-    lastComputedList = computedList;
-
-    body.innerHTML = computedList
-      .map((c) => renderRow(c.sit, c))
-      .join('');
-
-    // Guardamos los valores recién mostrados como referencia para
-    // detectar la próxima subida/bajada y disparar el resplandor.
-    computedList.forEach(c => {
-      lastShownSpread[c.sit.id] = { in: c.inPct, out: c.outPct };
-    });
-  }catch(e){
-    console.error('Error al consultar datos:', e.message);
+// Arranca la alarma de un lado si está armado y se cumple la condición.
+// Una vez arrancada no se para sola.
+function evalAlarm(key, cond, text){
+  if(alarmActive[key]){ if(cond) alarmActive[key].text = text; return; }
+  if(cond && soundArmed[key]){
+    alarmActive[key] = { text };
+    lastBeep = 0;               // suena en el siguiente latido, sin esperar al bucle
+    notify(key, text);
   }
 }
 
-document.getElementById('auto-interval').addEventListener('change', startAuto);
-function startAuto(){
-  clearInterval(autoTimer);
-  const ms = parseInt(document.getElementById('auto-interval').value);
-  if(ms>0) autoTimer = setInterval(updateBoard, ms);
+function toggleSound(key){
+  if(soundArmed[key]){
+    delete soundArmed[key];
+    delete alarmActive[key];    // desactivación manual: para el bucle si estaba sonando
+    closeNotification(key);
+  } else {
+    soundArmed[key] = true;
+    getAudioCtx();              // desbloquea el audio en el gesto del usuario
+    try{
+      if('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+    }catch(e){}
+  }
+  savePrefs();
+  // Se evalúa al momento: si la condición ya se cumple, suena ya, sin
+  // esperar al siguiente refresco de datos.
+  render(false);
 }
 
-window.onload = async () => {
+// ════════════════════════════════════════════════════════════════
+// PLANIFICADOR — un único latido lo mueve todo: refresco de datos,
+// borrow, contadores "hace Xs", caducidad de filas, alarma y título.
+// Corre en un Web Worker porque los navegadores ralentizan los
+// temporizadores de las pestañas en segundo plano, y una alarma que
+// llega con un minuto de retraso no sirve. Si no se puede crear el
+// worker, se usa setInterval.
+// ════════════════════════════════════════════════════════════════
+function intervalMs(){
+  const el = document.getElementById('auto-interval');
+  return el ? (parseInt(el.value) || 0) : 0;
+}
+
+function tick(){
+  const now = Date.now();
+  tickCount++;
+  const ms = intervalMs();
+  if(ms > 0 && !fetching && now - lastFetchAttempt >= ms) updateBoard();
+  if(now - lastBorrowAttempt >= BORROW_REFRESH_MS) refreshBorrowCache();
+
+  render(false);
+
+  const activas = Object.keys(alarmActive).map(k => alarmActive[k]);
+  if(activas.length){
+    if(now - lastBeep >= ALARM_LOOP_MS){ lastBeep = now; playAlertSound(); }
+    document.title = (Math.floor(tickCount/2) % 2 === 0)
+      ? '🔔 ' + activas.map(a => a.text).join(' · ')
+      : BASE_TITLE;
+  } else if(document.title !== BASE_TITLE){
+    document.title = BASE_TITLE;
+  }
+}
+
+function startTicker(fn, ms){
+  try{
+    const src = `setInterval(function(){ postMessage(0); }, ${ms});`;
+    const w = new Worker(URL.createObjectURL(new Blob([src], { type:'text/javascript' })));
+    let fallback = false;
+    w.onmessage = fn;
+    w.onerror = () => { if(fallback) return; fallback = true; w.terminate(); setInterval(fn, ms); };
+    return;
+  }catch(e){}
+  setInterval(fn, ms);
+}
+
+// ════════════════════════════════════════════════════════════════
+// ARRANQUE
+// ════════════════════════════════════════════════════════════════
+window.addEventListener('load', async () => {
+  await loadSituationsFromDb();
+  applyPrefsToSituations();
   renderStaticBoard();
-  await refreshBorrowCache();
-  await updateBoard();
-  startAuto();
-  setInterval(refreshBorrowCache, BORROW_REFRESH_MS);
-};
+
+  const selInt = document.getElementById('auto-interval');
+  const selOrd = document.getElementById('order-mode');
+  if([...selInt.options].some(o => o.value === String(prefs.interval))) selInt.value = String(prefs.interval);
+  selOrd.value = prefs.order === 'fixed' ? 'fixed' : 'spread';
+  selInt.addEventListener('change', () => { prefs.interval = selInt.value; savePrefs(); updateStatus(); });
+  selOrd.addEventListener('change', () => { prefs.order = selOrd.value; savePrefs(); boardHover = false; render(true); });
+  document.getElementById('btn-refresh').addEventListener('click', () => updateBoard());
+  document.getElementById('btn-reset').addEventListener('click', resetThresholds);
+
+  const body = document.getElementById('board-body');
+  body.addEventListener('mouseenter', () => { boardHover = true; });
+  body.addEventListener('mouseleave', () => { boardHover = false; });
+
+  // Primer gesto tras una recarga: reactiva el sonido de las alarmas
+  // que ya estaban armadas.
+  const desbloquear = () => { if(anyArmed()) getAudioCtx(); };
+  document.addEventListener('pointerdown', desbloquear, true);
+  document.addEventListener('keydown', desbloquear, true);
+
+  render(true);
+  startRealtime();
+  startTicker(tick, TICK_MS);
+  await Promise.all([refreshBorrowCache(), updateBoard()]);
+});
 </script>
 </body>
 </html>
