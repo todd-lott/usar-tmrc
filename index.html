@@ -461,7 +461,9 @@ let SITUATIONS = [
   // del bruto hay que restar impuestos, ajustes de circulante, acreedores
   // y costes de liquidación. Por eso offerPrice va a null y la fila sale
   // en "sin datos" (sin spread, sin TIR y sin alarmas) hasta que pongas
-  // tu propia estimación del reparto neto por acción en USD.
+  // tu propia estimación del reparto neto por acción en USD, o hasta que
+  // abras ytra.html: esa página calcula el reparto con tus supuestos y lo
+  // deja guardado en el navegador para esta fila (precio y fecha).
   {
     id: 'ytra',
     type: 'fixed',
@@ -469,12 +471,13 @@ let SITUATIONS = [
     targetName: 'Yatra Online, Inc. (YTRA)',
     acquirerName: 'Venta a ixigo + liquidación',
     cashTag: 'Liquidación · voto accionistas',
-    infoTag: '⚠ reparto por acción sin definir',
+    infoTag: '⚠ reparto estimado, no publicado',
     offerPrice: null,    // reparto neto por acción (USD): pendiente
     threshold: 10,       // provisional
     thresholdExit: 2,    // provisional
     mergerDate: '2027-04-15', // fecha límite de la venta; el reparto es posterior
     mergerDateEstimated: true,
+    valueEstimated: true,     // el precio sale de los supuestos de ytra.html
     detailUrl: 'ytra.html',
   },
 ];
@@ -646,6 +649,19 @@ function fxConvert(price, from, to, fx, base = 'USD', quote = 'CAD'){
 }
 function fxSymbolOf(sit){ return sit.fxSymbol || FX_SYMBOL; }
 
+// Estimación publicada por la página de detalle de una situación sin
+// precio de oferta (p. ej. ytra.html calcula el reparto por acción a
+// partir de tus supuestos y lo guarda en el navegador). Solo se usa
+// cuando `offerPrice` no está definido en la configuración.
+const LS_ESTIMATES = 'board-arbitraje:estimates';
+function estimateFor(sit){
+  try{
+    const e = (JSON.parse(localStorage.getItem(LS_ESTIMATES) || '{}') || {})[sit.id];
+    const p = e ? Number(e.offerPrice) : NaN;
+    return { offerPrice: p > 0 ? p : NaN, mergerDate: e && e.mergerDate ? e.mergerDate : null };
+  }catch(e){ return { offerPrice: NaN, mergerDate: null }; }
+}
+
 // Divisas de una situación. `currency` (o `targetCurrency`) es la
 // divisa en la que cotiza el objetivo y en la que se expresa el spread;
 // la pata corta y el efectivo se convierten a ella si están en otra.
@@ -673,9 +689,17 @@ function symbolsNeeded(){
 // Días hasta la fecha de cierre estimada (nunca menos de 1, para evitar
 // exponentes absurdos). `expired` indica que la fecha ya pasó: entonces
 // la TIR no se calcula, porque anualizar a 1 día no significa nada.
+function mergerDateOf(sit){
+  if(!(sit.offerPrice > 0) && sit.type === 'fixed'){
+    const e = estimateFor(sit);
+    if(e.offerPrice > 0 && e.mergerDate) return e.mergerDate;
+  }
+  return sit.mergerDate;
+}
 function daysToMerger(sit){
-  if(!sit.mergerDate) return { days: NaN, expired: false };
-  const ms = new Date(sit.mergerDate + 'T00:00:00').getTime() - Date.now();
+  const fecha = mergerDateOf(sit);
+  if(!fecha) return { days: NaN, expired: false };
+  const ms = new Date(fecha + 'T00:00:00').getTime() - Date.now();
   return { days: Math.max(1, Math.ceil(ms/86400000)), expired: ms < -86400000 };
 }
 
@@ -730,8 +754,9 @@ function compute(sit){
     switch(sit.type){
       case 'fixed':
         // Sin precio definido (p. ej. una liquidación cuyo reparto aún
-        // no se conoce) la fila se queda en "sin datos".
-        cash = sit.offerPrice > 0 ? sit.offerPrice : NaN; break;
+        // no se conoce) se usa la estimación que haya guardado su página
+        // de detalle; si tampoco la hay, la fila se queda en "sin datos".
+        cash = sit.offerPrice > 0 ? sit.offerPrice : estimateFor(sit).offerPrice; break;
       case 'ratio':
       case 'ratio_fx':
         cash = 0; break;
@@ -947,8 +972,9 @@ function quotesHtml(c){
 function tirHtml(c){
   const sit = c.sit;
   const label = '<span class="cell-label">TIR</span>';
-  const dateTxt = sit.mergerDate
-    ? fmtMergerDate(sit.mergerDate) + (sit.mergerDateEstimated ? ' · est.' : '') : '';
+  const fecha = mergerDateOf(sit);
+  const dateTxt = fecha
+    ? fmtMergerDate(fecha) + (sit.mergerDateEstimated ? ' · est.' : '') : '';
   if(c.expired){
     return `${label}<div class="tir-empty">–</div><div class="tir-date warn">${dateTxt} · fecha pasada</div>`;
   }
