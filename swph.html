@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SPWH — Sportsman's Warehouse / Great Outdoors Group</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root{
+    --bg:       #0b0e14;
+    --bg-grad:  radial-gradient(1100px 500px at 50% -8%, rgba(46,224,163,.07), transparent 60%);
+    --card:     #12161f;
+    --card-hi:  #171c27;
+    --line:     #232a38;
+    --ink:      #e8ecf3;
+    --ink-dim:  #7c8698;
+    --accent:   #2ee0a3;
+    --accent-dim: rgba(46,224,163,.12);
+    --green:    #2ee0a3;
+    --red:      #ff5470;
+    --red-bg:   rgba(255,84,112,.10);
+    --amber:    #ffb648;
+    --amber-bg: rgba(255,182,72,.10);
+    --font-body:'Inter', sans-serif;
+    --font-mono:'JetBrains Mono', monospace;
+  }
+  *,*::before,*::after{ box-sizing:border-box; margin:0; padding:0; }
+  ::selection{ background:var(--accent-dim); color:var(--ink); }
+  body{
+    background:var(--bg) var(--bg-grad); color:var(--ink); font-family:var(--font-body);
+    padding:26px 16px 60px; display:flex; flex-direction:column; align-items:center; min-height:100vh;
+    line-height:1.45;
+  }
+  .wrap{ width:100%; max-width:1080px; display:flex; flex-direction:column; gap:18px; }
+  a{ color:var(--accent); }
+
+  /* ── CABECERA ── */
+  .back{ font-family:var(--font-mono); font-size:.75rem; color:var(--ink-dim); text-decoration:none; }
+  .back:hover{ color:var(--ink); }
+  .topbar{ display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:12px; }
+  .topbar h1{ font-size:1.3rem; font-weight:700; letter-spacing:-.01em; margin-top:8px; }
+  .topbar h1 .arrow{ color:var(--ink-dim); font-weight:400; }
+  .tags{ display:flex; gap:6px; flex-wrap:wrap; margin-top:7px; }
+  .tag{ font-family:var(--font-mono); font-size:.68rem; color:var(--ink-dim); background:#1c2230; padding:2px 7px; border-radius:4px; }
+  .tag.warn{ color:var(--amber); background:var(--amber-bg); }
+  .status{
+    display:inline-flex; align-items:center; gap:7px; padding:4px 10px;
+    border:1px solid var(--line); border-radius:999px; background:var(--card);
+    font-family:var(--font-mono); font-size:.72rem; color:var(--ink-dim);
+  }
+  .status .dot{ flex:0 0 auto; width:7px; height:7px; border-radius:50%; background:var(--ink-dim); }
+  .status.ok{ color:var(--ink); }
+  .status.ok .dot{ background:var(--green); box-shadow:0 0 6px rgba(46,224,163,.7); }
+  .status.warn{ color:var(--amber); border-color:rgba(255,182,72,.4); }
+  .status.warn .dot{ background:var(--amber); }
+  .status.err{ color:var(--red); border-color:rgba(255,84,112,.5); background:var(--red-bg); }
+  .status.err .dot{ background:var(--red); }
+
+  .banner{
+    background:var(--amber-bg); border:1px solid rgba(255,182,72,.4); color:var(--amber);
+    border-radius:10px; padding:11px 15px; font-size:.82rem;
+  }
+  .banner b{ color:#ffd08a; }
+
+  /* ── TARJETAS ── */
+  .card{ background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 20px; }
+  .card h2{
+    font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.07em;
+    color:var(--ink-dim); font-family:var(--font-mono); margin-bottom:14px;
+  }
+  .kpis{ display:grid; grid-template-columns:repeat(4, 1fr); gap:12px; }
+  .kpi{ background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; min-width:0; }
+  .kpi .k-label{ font-family:var(--font-mono); font-size:.64rem; font-weight:700; text-transform:uppercase; letter-spacing:.07em; color:var(--ink-dim); }
+  .kpi .k-value{ font-family:var(--font-mono); font-size:1.45rem; font-weight:800; margin-top:4px; white-space:nowrap; }
+  .kpi .k-sub{ font-family:var(--font-mono); font-size:.68rem; color:var(--ink-dim); margin-top:3px; }
+  .kpi.main{ border-color:var(--accent); box-shadow:0 0 0 1px rgba(46,224,163,.12); }
+  .up{ color:var(--green); } .down{ color:var(--red); } .dim{ color:var(--ink-dim); }
+
+  .cols{ display:grid; grid-template-columns:1fr 1fr; gap:18px; align-items:start; }
+
+  /* ── SUPUESTOS ── */
+  .presets{ display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; }
+  .chip{
+    font-family:var(--font-mono); font-size:.74rem; font-weight:600; color:var(--ink-dim);
+    background:#0c0f16; border:1px solid var(--line); border-radius:7px; padding:5px 11px; cursor:pointer;
+  }
+  .chip:hover{ color:var(--ink); border-color:var(--ink-dim); }
+  .chip.on{ color:var(--accent); border-color:var(--accent); background:var(--accent-dim); }
+  .field{ display:grid; grid-template-columns:1fr 150px; gap:4px 12px; align-items:center; padding:9px 0; border-top:1px solid var(--line); }
+  .field:first-of-type{ border-top:none; }
+  .field label{ font-size:.85rem; font-weight:600; }
+  .field .hint{ grid-column:1 / -1; font-size:.73rem; color:var(--ink-dim); }
+  .field input[type=number], .field input[type=date]{
+    width:100%; font-family:var(--font-mono); font-size:.85rem; font-weight:600; color:var(--ink);
+    background:#0c0f16; border:1px solid var(--line); border-radius:6px; padding:5px 8px; outline:none; text-align:right;
+    color-scheme:dark;
+  }
+  .field input:focus{ border-color:var(--accent); }
+  .src{ font-family:var(--font-mono); font-size:.62rem; padding:1px 5px; border-radius:4px; margin-left:6px; vertical-align:middle; }
+  .src.dato{ color:var(--accent); background:var(--accent-dim); }
+  .src.sup{ color:var(--amber); background:var(--amber-bg); }
+
+  /* ── TABLAS ── */
+  table{ width:100%; border-collapse:collapse; font-family:var(--font-mono); font-size:.8rem; }
+  th, td{ padding:7px 6px; text-align:right; border-top:1px solid var(--line); white-space:nowrap; }
+  th{ font-size:.64rem; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-dim); border-top:none; }
+  th:first-child, td:first-child{ text-align:left; white-space:normal; font-family:var(--font-body); }
+  tr.total td{ font-weight:800; border-top:1px solid #3a4356; }
+  tr.neg td:not(:first-child){ color:var(--red); }
+  tr.final td{ font-weight:800; color:var(--accent); font-size:.95rem; border-top:1px solid var(--accent); }
+  td small{ color:var(--ink-dim); font-size:.68rem; font-family:var(--font-mono); }
+  .scroll{ overflow-x:auto; }
+  .sens td.cell{ font-weight:700; }
+  .sens td.cell small{ display:block; font-weight:500; }
+  .sens td.cur{ outline:1px solid var(--accent); outline-offset:-2px; border-radius:4px; }
+  .note{ font-size:.75rem; color:var(--ink-dim); margin-top:10px; }
+
+  /* ── HECHOS, CALENDARIO, RIESGOS ── */
+  .facts{ display:grid; grid-template-columns:auto 1fr; gap:7px 16px; font-size:.85rem; }
+  .facts dt{ color:var(--ink-dim); font-family:var(--font-mono); font-size:.74rem; padding-top:2px; }
+  .timeline{ list-style:none; display:flex; flex-direction:column; gap:0; }
+  .timeline li{ position:relative; padding:0 0 14px 22px; font-size:.85rem; }
+  .timeline li::before{ content:''; position:absolute; left:4px; top:6px; width:8px; height:8px; border-radius:50%; background:var(--line); border:1px solid var(--ink-dim); }
+  .timeline li::after{ content:''; position:absolute; left:8px; top:16px; bottom:-4px; width:1px; background:var(--line); }
+  .timeline li:last-child::after{ display:none; }
+  .timeline li.done::before{ background:var(--accent); border-color:var(--accent); }
+  .timeline .when{ display:block; font-family:var(--font-mono); font-size:.7rem; color:var(--ink-dim); }
+  ul.risks{ padding-left:18px; font-size:.85rem; display:flex; flex-direction:column; gap:7px; }
+  ul.risks b{ color:var(--amber); font-weight:600; }
+
+  #footer{ font-size:.72rem; color:var(--ink-dim); text-align:center; padding-top:14px; border-top:1px solid var(--line); }
+  .link-btn{ background:none; border:none; color:var(--ink-dim); font:inherit; text-decoration:underline; cursor:pointer; padding:0; }
+  .link-btn:hover{ color:var(--ink); }
+
+  @media(max-width:820px){
+    .kpis{ grid-template-columns:1fr 1fr; }
+    .cols{ grid-template-columns:1fr; }
+  }
+  #pos td:last-child{ font-weight:700; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="topbar">
+    <div>
+      <a class="back" href="index.html">← Board de situaciones</a>
+      <h1>Sportsman's Warehouse (SPWH) <span class="arrow">→</span> Great Outdoors Group</h1>
+      <div class="tags">
+        <span class="tag">SPWH · NASDAQ</span>
+        <span class="tag">OPA en efectivo + fusión 251(h)</span>
+        <span class="tag">Sin voto · sin condición de financiación</span>
+        <span class="tag warn">⚠ riesgo antitrust</span>
+      </div>
+    </div>
+    <div class="status" id="status" role="status" aria-live="polite"><span class="dot"></span><span id="status-text">Conectando…</span></div>
+  </div>
+
+  <div class="banner">
+    <b>El spread aquí es el precio del riesgo antitrust.</b> El comprador es el dueño de Bass Pro Shops y Cabela's, competidor directo, y ya intentó esta misma compra en 2020-21 a $18 por acción: no llegó a cerrarse tras la revisión de la FTC.
+    No hay pata corta: si la operación se rompe, la pérdida es la caída hasta el precio previo al anuncio.
+  </div>
+
+  <!-- ── CIFRAS CLAVE ── -->
+  <div class="kpis">
+    <div class="kpi">
+      <div class="k-label">SPWH bid / ask</div>
+      <div class="k-value" id="k-px">–</div>
+      <div class="k-sub" id="k-px-sub">&nbsp;</div>
+    </div>
+    <div class="kpi main">
+      <div class="k-label">Spread de entrada</div>
+      <div class="k-value" id="k-in">–</div>
+      <div class="k-sub" id="k-in-sub">&nbsp;</div>
+    </div>
+    <div class="kpi">
+      <div class="k-label">TIR si cierra</div>
+      <div class="k-value" id="k-tir">–</div>
+      <div class="k-sub" id="k-tir-sub">&nbsp;</div>
+    </div>
+    <div class="kpi">
+      <div class="k-label">Probabilidad implícita</div>
+      <div class="k-value" id="k-prob">–</div>
+      <div class="k-sub" id="k-prob-sub">&nbsp;</div>
+    </div>
+  </div>
+
+  <div class="cols">
+    <div class="card">
+      <h2>Supuestos</h2>
+      <div class="field">
+        <label for="f-down">Precio si se rompe ($)</label>
+        <input type="number" id="f-down" data-k="down" min="0" step="0.05">
+        <div class="hint">1,40 es aproximadamente el cierre del 11-dic-2026, antes del anuncio (la oferta es una prima del 118%). Puede caer por debajo si el mercado castiga el segundo fracaso.</div>
+      </div>
+      <div class="field">
+        <label for="f-prob">Tu probabilidad de cierre (%)</label>
+        <input type="number" id="f-prob" data-k="prob" min="0" max="100" step="5">
+        <div class="hint">Compárala con la que descuenta el mercado: si la tuya es mayor, el valor esperado es positivo.</div>
+      </div>
+      <div class="field">
+        <label for="f-date">Fecha estimada de cobro</label>
+        <input type="date" id="f-date" data-k="date">
+        <div class="hint">La compañía dice «principios de 2027». La fecha límite del acuerdo es el 14-abr-2027.</div>
+      </div>
+      <div class="field">
+        <label for="f-qty">Acciones a comprar</label>
+        <input type="number" id="f-qty" data-k="qty" min="0" step="100">
+      </div>
+      <div class="field">
+        <label for="f-manual">Precio manual de SPWH ($)</label>
+        <input type="number" id="f-manual" data-k="manual" min="0" step="0.01" placeholder="auto">
+        <div class="hint">Solo se usa si no llega cotización en vivo.</div>
+      </div>
+      <p class="note"><button class="link-btn" id="btn-reset">Restablecer supuestos</button> · el precio de ruptura y la probabilidad son tuyos, no datos publicados.</p>
+    </div>
+
+    <div style="display:flex; flex-direction:column; gap:18px; min-width:0;">
+      <div class="card">
+        <h2>Lo que descuenta el mercado</h2>
+        <div class="facts" id="implied"></div>
+      </div>
+      <div class="card">
+        <h2>Posición</h2>
+        <div class="scroll"><table id="pos"><tbody></tbody></table></div>
+        <p class="note">Sin comisiones. Quien no acuda a la OPA cobra el mismo precio en la fusión posterior.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── TIR SEGÚN PLAZO ── -->
+  <div class="card">
+    <h2>TIR según cuándo cierre</h2>
+    <div class="scroll"><table id="when"><thead></thead><tbody></tbody></table></div>
+    <p class="note">El spread es el mismo en todas las filas; lo que cambia es el tiempo. Una revisión a fondo de la FTC («second request») es lo que separa la primera fila de las últimas.</p>
+  </div>
+
+  <div class="cols">
+    <div class="card">
+      <h2>La operación</h2>
+      <dl class="facts">
+        <dt>Comprador</dt><dd>Great Outdoors Group, LLC (Bass Pro Shops, Cabela's), a través de Summit Purchaser Sub, Inc.</dd>
+        <dt>Precio</dt><dd>$3,05 por acción en efectivo, sin intereses. Prima de ~118% sobre el cierre del 11-dic-2026 y ~122% sobre el VWAP de 30 días.</dd>
+        <dt>Estructura</dt><dd>OPA en efectivo seguida de fusión bajo la sección 251(h) de Delaware, sin voto de accionistas.</dd>
+        <dt>Mínimo</dt><dd>Que acuda la mayoría de las acciones en circulación (contando las que ya tenga el comprador).</dd>
+        <dt>Otras condiciones</dt><dd>Ninguna orden o restricción legal que bloquee la operación; sin cambio material adverso; veracidad de las declaraciones y cumplimiento de los compromisos.</dd>
+        <dt>Financiación</dt><dd>No es condición.</dd>
+        <dt>Consejo</dt><dd>Aprobación unánime y recomendación de acudir.</dd>
+        <dt>Otras ofertas</dt><dd>Cláusula de no solicitar, con salida fiduciaria para una propuesta superior y derecho del comprador a igualar.</dd>
+        <dt>Penalizaciones</dt><dd>$5,25 M si la compañía se va con una oferta superior. $15,0 M del comprador a la compañía si se rompe con un bloqueo antitrust en vigor. Esa penalización la cobra la compañía, no el accionista.</dd>
+        <dt>Fecha límite</dt><dd>14-abr-2027 a las 23:59 (ET), prorrogable en ciertos supuestos.</dd>
+      </dl>
+    </div>
+
+    <div style="display:flex; flex-direction:column; gap:18px; min-width:0;">
+      <div class="card">
+        <h2>Calendario</h2>
+        <ul class="timeline" id="timeline">
+          <li data-d="2026-12-11"><span class="when">11-dic-2026</span>Último cierre antes del anuncio (~$1,40).</li>
+          <li data-d="2026-12-14"><span class="when">14-dic-2026</span>Firma del Merger Agreement y anuncio.</li>
+          <li data-d="2026-12-29"><span class="when">Como muy tarde el 29-dic-2026</span>Lanzamiento de la OPA (Schedule TO) y recomendación de la compañía (Schedule 14D-9).</li>
+          <li><span class="when">10.º día hábil tras el lanzamiento, según el 8-K</span>Vencimiento inicial de la OPA. La norma general de la SEC es de 20 días hábiles: confírmalo en el Schedule TO.</li>
+          <li><span class="when">Sin fecha</span>Fin del plazo de espera antitrust (HSR). Si la FTC pide más información, la OPA se prorroga.</li>
+          <li data-d="2027-04-14"><span class="when">14-abr-2027</span>Fecha límite del acuerdo, salvo prórroga.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h2>El antecedente de 2020-21</h2>
+        <dl class="facts">
+          <dt>21-dic-2020</dt><dd>El mismo comprador acuerda adquirir Sportsman's Warehouse a $18,00 por acción, con voto de accionistas.</dd>
+          <dt>6-ene-2021</dt><dd>Notificaciones HSR.</dd>
+          <dt>5-feb-2021</dt><dd>La FTC emite un «second request».</dd>
+          <dt>Dic-2021</dt><dd>Las partes dan por terminado el acuerdo tras la revisión de la FTC; el comprador paga una penalización de $55 M.</dd>
+          <dt>Qué cambia</dt><dd>El precio es seis veces menor, la compañía es mucho más pequeña y débil, y la estructura es una OPA. Que eso baste para la FTC es justo lo que el spread está valorando.</dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Riesgos que el spread no enseña</h2>
+    <ul class="risks">
+      <li><b>Antitrust.</b> Es el riesgo central y ya se materializó una vez con las mismas partes. Un «second request» no rompe la operación, pero la alarga meses.</li>
+      <li><b>Caída si se rompe.</b> Sin pata corta, la pérdida es toda la distancia hasta el precio previo, o más: la acción ya cotizaba deprimida antes del anuncio.</li>
+      <li><b>El plazo manda en la TIR.</b> El mismo spread es una TIR muy alta si cierra en enero y modesta si se va a la fecha límite o a una prórroga.</li>
+      <li><b>La penalización no te protege.</b> Los $15 M los cobra la compañía; ayudan a su caja, no compensan al accionista.</li>
+      <li><b>Mínimo de aceptación.</b> Necesita que acuda la mayoría del capital. No se han anunciado acuerdos de apoyo de accionistas.</li>
+      <li><b>Oferta superior.</b> Es posible pero poco probable: no hay «go-shop» y el comprador tiene derecho a igualar.</li>
+      <li><b>Fechas aún sin fijar.</b> La OPA no había arrancado a 21-dic-2026; el vencimiento real saldrá en el Schedule TO.</li>
+    </ul>
+  </div>
+
+  <div id="footer">
+    Fuentes: Form 8-K y nota de prensa conjunta del 14-dic-2026, Schedule TO-C y 14D9-C; documentos de la SEC de 2020-21 sobre la operación anterior. No es asesoramiento de inversión.
+  </div>
+</div>
+
+<script>
+// ════════════════════════════════════════════════════════════════
+// Datos de mercado: misma base de datos y misma vista que el board.
+// ════════════════════════════════════════════════════════════════
+const DATA_URL = 'https://zkpvhtaktowevholyasa.supabase.co';
+const DATA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InprcHZodGFrdG93ZXZob2x5YXNhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4MjcyMTMsImV4cCI6MjEwMDQwMzIxM30.0NMyJAPX7A4x6don1PB4siDpNtvU3bOiZruM9GwRd84';
+const db = supabase.createClient(DATA_URL, DATA_KEY);
+
+const SYMBOL = 'SPWH';
+const INVALID_TICK = -1;
+const STALE_MS = 60000;
+const REFRESH_MS = 10000;
+const FETCH_TIMEOUT_MS = 15000;
+
+// TÉRMINOS PUBLICADOS (8-K del 14-dic-2026)
+const DEAL = { offer: 3.05, outside: '2027-04-14' };
+
+// SUPUESTOS: puntos de partida, pensados para que los cambies.
+const DEFAULTS = { down: 1.40, prob: 75, date: '2027-02-15', qty: 1000, manual: '' };
+const LS_KEY = 'board-arbitraje:spwh:v1';
+function loadState(){
+  try{
+    const s = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
+    return Object.assign({}, DEFAULTS, s && typeof s === 'object' ? s : {});
+  }catch(e){ return Object.assign({}, DEFAULTS); }
+}
+let A = loadState();
+function saveState(){ try{ localStorage.setItem(LS_KEY, JSON.stringify(A)); }catch(e){} }
+
+// ════════════════════════════════════════════════════════════════
+// UTILIDADES
+// ════════════════════════════════════════════════════════════════
+const $ = id => document.getElementById(id);
+const num = (v, d=0) => { const n = parseFloat(v); return isNaN(n) ? d : n; };
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+function cleanQuote(v){
+  const n = parseFloat(v);
+  return (isNaN(n) || n === INVALID_TICK || n <= 0) ? NaN : n;
+}
+const f3 = n => isNaN(n) ? '–' : n.toFixed(3);
+const fPct = (n, d=2) => isNaN(n) ? '–' : (n >= 0 ? '+' : '') + n.toFixed(d) + ' %';
+const fMoney = n => isNaN(n) ? '–' : n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const cls = n => isNaN(n) ? 'dim' : (n >= 0 ? 'up' : 'down');
+function fmtAge(ms){
+  if(isNaN(ms)) return 'sin datos';
+  if(ms < 1000) return 'justo ahora';
+  if(ms < 60000) return `hace ${Math.round(ms/1000)}s`;
+  if(ms < 3600000) return `hace ${Math.round(ms/60000)} min`;
+  return `hace ${Math.round(ms/3600000)} h`;
+}
+function fmtDate(s){
+  const d = new Date(s + 'T00:00:00');
+  return isNaN(d) ? '–' : d.toLocaleDateString('es-ES', { day:'numeric', month:'short', year:'numeric' }).replace('.', '');
+}
+function setText(id, text, className){
+  const el = $(id);
+  if(el.textContent !== text) el.textContent = text;
+  if(className !== undefined && el.className !== className) el.className = className;
+}
+function setHtml(id, html){ const el = $(id); if(el._h !== html){ el._h = html; el.innerHTML = html; } }
+function daysTo(dateStr){
+  if(!dateStr) return { days: NaN, past: false };
+  const ms = new Date(dateStr + 'T00:00:00').getTime() - Date.now();
+  if(isNaN(ms)) return { days: NaN, past: false };
+  return { days: Math.max(1, Math.ceil(ms/86400000)), past: ms < -86400000 };
+}
+function annualized(pct, d){
+  if(isNaN(pct) || isNaN(d.days) || d.past) return NaN;
+  const base = 1 + pct/100;
+  if(base <= 0) return -100;
+  return (Math.pow(base, 365/d.days) - 1) * 100;
+}
+function addMonths(dateStr, n){
+  const d = new Date(dateStr + 'T00:00:00');
+  d.setMonth(d.getMonth() + n);
+  // Fecha local, no UTC: toISOString() restaría un día al este de Greenwich.
+  const z = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`;
+}
+
+// ════════════════════════════════════════════════════════════════
+// COTIZACIÓN
+// ════════════════════════════════════════════════════════════════
+let quote = null, lastOk = 0, lastErr = null, fetching = false, lastAttempt = 0;
+async function fetchQuote(){
+  if(fetching) return;
+  fetching = true; lastAttempt = Date.now();
+  try{
+    const { data, error } = await Promise.race([
+      db.from('latest_quotes_by_symbol').select('*').in('symbol', [SYMBOL]),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('tiempo de espera agotado')), FETCH_TIMEOUT_MS)),
+    ]);
+    if(error) throw error;
+    quote = (data || [])[0] || null;
+    lastOk = Date.now(); lastErr = null;
+  }catch(e){
+    lastErr = (e && e.message) || String(e);
+    console.error('Error al consultar datos:', lastErr);
+  }finally{ fetching = false; }
+  render();
+}
+function prices(){
+  const bid = quote ? cleanQuote(quote.bid) : NaN, ask = quote ? cleanQuote(quote.ask) : NaN;
+  const stamp = quote ? (quote.ib_timestamp || quote.inserted_at) : null;
+  const age = stamp ? Date.now() - new Date(stamp).getTime() : NaN;
+  const manual = cleanQuote(A.manual);
+  if(!isNaN(ask) || !isNaN(bid)) return { bid, ask, age, stale: !(age <= STALE_MS), manual: false };
+  if(!isNaN(manual)) return { bid: manual, ask: manual, age: NaN, stale: false, manual: true };
+  return { bid: NaN, ask: NaN, age: NaN, stale: true, manual: false };
+}
+
+// ════════════════════════════════════════════════════════════════
+// PINTADO
+// ════════════════════════════════════════════════════════════════
+function render(){
+  const px = prices();
+  const down = num(A.down), p = clamp(num(A.prob), 0, 100)/100;
+  const d = daysTo(A.date);
+  const sIn  = !isNaN(px.ask) ? (DEAL.offer/px.ask - 1)*100 : NaN;
+  const sOut = !isNaN(px.bid) ? (DEAL.offer/px.bid - 1)*100 : NaN;
+  const tir = annualized(sIn, d);
+  // Probabilidad de cierre que iguala el ask con el valor esperado.
+  const implied = !isNaN(px.ask) && DEAL.offer > down ? (px.ask - down)/(DEAL.offer - down)*100 : NaN;
+  const ev = p*DEAL.offer + (1-p)*down;
+  const evPct = !isNaN(px.ask) ? (ev/px.ask - 1)*100 : NaN;
+  const lossPct = !isNaN(px.ask) ? (down/px.ask - 1)*100 : NaN;
+
+  // ── cifras clave
+  setText('k-px', isNaN(px.bid) && isNaN(px.ask) ? 'sin datos' : `${f3(px.bid)} / ${f3(px.ask)}`, 'k-value' + (isNaN(px.ask) ? ' dim' : ''));
+  setText('k-px-sub', px.manual ? 'precio manual' : (isNaN(px.age) ? 'sin cotización en vivo' : (px.stale ? '⚠ caducado · ' : '') + fmtAge(px.age)));
+  setText('k-in', fPct(sIn), 'k-value ' + cls(sIn));
+  setText('k-in-sub', isNaN(sOut) ? '\u00a0' : `oferta $3,05 · frente al bid: ${fPct(sOut)}`);
+  setText('k-tir', isNaN(tir) ? '–' : '≈ ' + fPct(tir, 0), 'k-value ' + cls(tir));
+  setText('k-tir-sub', d.past ? 'fecha pasada' : (isNaN(d.days) ? 'sin fecha' : `a ${d.days} días · fecha estimada`));
+  setText('k-prob', isNaN(implied) ? '–' : implied.toFixed(0) + ' %', 'k-value' + (isNaN(implied) ? ' dim' : ''));
+  setText('k-prob-sub', `con ruptura a ${f3(down)} $`);
+
+  // ── lo que descuenta el mercado
+  setHtml('implied', isNaN(px.ask) ? '<dt>Sin precio</dt><dd>Hace falta cotización de SPWH (o un precio manual).</dd>' : `
+    <dt>Si cierra</dt><dd>Ganas <b class="up">${fPct(sIn)}</b> (${f3(DEAL.offer - px.ask)} $ por acción).</dd>
+    <dt>Si se rompe</dt><dd>Pierdes <b class="down">${fPct(lossPct)}</b> (${f3(px.ask - down)} $ por acción) si vuelve a ${f3(down)} $.</dd>
+    <dt>Relación</dt><dd>Arriesgas <b>${((px.ask - down)/(DEAL.offer - px.ask)).toFixed(1)} $</b> por cada dólar que puedes ganar.</dd>
+    <dt>Implícita</dt><dd>El ask equivale a una probabilidad de cierre del <b>${implied.toFixed(0)} %</b>, sin contar el valor del tiempo.</dd>
+    <dt>Tu estimación</dt><dd>Con un ${(p*100).toFixed(0)} % de cierre, el valor esperado es <b>${f3(ev)} $</b>: <b class="${cls(evPct)}">${fPct(evPct)}</b> frente al ask. ${p*100 > implied ? 'Eres más optimista que el mercado.' : 'Eres más pesimista que el mercado.'}</dd>`);
+
+  // ── posición
+  const qty = Math.max(0, num(A.qty)), cost = qty * px.ask;
+  const line = (label, v, c) => `<tr class="${c || ''}"><td>${label}</td><td>${v}</td></tr>`;
+  const pl = v => isNaN(cost) ? '–' : `${fMoney(qty*v - cost)} $ <small>${fPct((v/px.ask-1)*100, 1)}</small>`;
+  setHtml('pos', '<tbody>'
+    + line(`Comprar ${qty.toLocaleString('en-US')} acciones al ask`, isNaN(cost) ? '–' : `${fMoney(cost)} $`)
+    + line('Resultado si cierra a $3,05', pl(DEAL.offer))
+    + line(`Resultado si se rompe (${f3(down)} $)`, pl(down), 'neg')
+    + line(`Resultado esperado (${(p*100).toFixed(0)} %)`, pl(ev), 'final')
+    + '</tbody>');
+
+  // ── TIR según plazo
+  const hoy = new Date().toISOString().slice(0, 10);
+  const rows = [
+    ['Tu fecha estimada', A.date],
+    ['Rápido: sin revisión a fondo', '2027-01-20'],
+    ['Fecha límite del acuerdo', DEAL.outside],
+    ['Prórroga de 3 meses', addMonths(DEAL.outside, 3)],
+    ['Prórroga de 6 meses', addMonths(DEAL.outside, 6)],
+  ].filter(r => r[1] && r[1] >= hoy);
+  setHtml('when', '<thead><tr><th>Escenario</th><th>Cobro</th><th>Días</th><th>Spread</th><th>TIR si cierra</th><th>TIR esperada</th></tr></thead><tbody>'
+    + rows.map((r, i) => {
+        const dd = daysTo(r[1]), t = annualized(sIn, dd), te = annualized(evPct, dd);
+        return `<tr class="${i === 0 ? 'total' : ''}"><td>${r[0]}</td><td>${fmtDate(r[1])}</td><td>${isNaN(dd.days) ? '–' : dd.days}</td><td>${fPct(sIn)}</td>`
+          + `<td class="${cls(t)}">${isNaN(t) ? '–' : fPct(t, 0)}</td><td class="${cls(te)}">${isNaN(te) ? '–' : fPct(te, 0)}</td></tr>`;
+      }).join('') + '</tbody>');
+
+  renderInputs();
+  renderStatus(px);
+}
+
+function renderInputs(){
+  document.querySelectorAll('[data-k]').forEach(el => {
+    if(el === document.activeElement) return;      // no pisar lo que se está escribiendo
+    const v = A[el.dataset.k];
+    el.value = (v === undefined || v === null) ? '' : v;
+  });
+  const hoy = new Date().toISOString().slice(0, 10);
+  document.querySelectorAll('#timeline li[data-d]').forEach(li => li.classList.toggle('done', li.dataset.d < hoy));
+}
+
+function renderStatus(px){
+  let c = 'ok', t;
+  if(lastErr){ c = 'err'; t = `Sin conexión — ${lastOk ? 'último dato bueno ' + fmtAge(Date.now()-lastOk) : 'aún sin datos'} · ${lastErr}`; }
+  else if(!lastOk){ c = ''; t = 'Conectando…'; }
+  else if(px.manual){ c = 'warn'; t = 'Sin cotización de SPWH · usando precio manual'; }
+  else if(isNaN(px.ask) && isNaN(px.bid)){ c = 'warn'; t = 'Conectado · sin cotización de SPWH'; }
+  else if(px.stale){ c = 'warn'; t = `Cotización caducada · último tick ${fmtAge(px.age)}`; }
+  else t = `En vivo · actualizado ${fmtAge(Date.now()-lastOk)}`;
+  $('status').className = 'status' + (c ? ' ' + c : '');
+  setText('status-text', t);
+}
+
+// ════════════════════════════════════════════════════════════════
+// EVENTOS Y ARRANQUE
+// ════════════════════════════════════════════════════════════════
+document.addEventListener('input', ev => {
+  const k = ev.target.dataset && ev.target.dataset.k;
+  if(!k) return;
+  A[k] = ev.target.value;
+  saveState(); render();
+});
+$('btn-reset').addEventListener('click', () => { A = Object.assign({}, DEFAULTS); saveState(); render(); });
+
+window.addEventListener('load', () => {
+  render();
+  fetchQuote();
+  setInterval(() => { if(Date.now() - lastAttempt >= REFRESH_MS) fetchQuote(); else render(); }, 1000);
+});
+</script>
+</body>
+</html>
