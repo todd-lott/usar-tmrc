@@ -393,10 +393,12 @@ let SITUATIONS = [
   // Guerra de OPAs en efectivo, en MXN, por Controladora Axtel (BMV:
   // CTAXTEL A), la tenedora de Axtel:
   //   - Flō Networks (Transtelco Acquisitions X): MXN 1,473 por acción
-  //     tras la subida del 18-dic-2026. Según la prensa vence el
-  //     28-ene-2027 con liquidación el 4-feb (otra fuente da aún el
-  //     14-ene: compruébalo en el aviso de oferta).
+  //     tras la subida del 18-dic-2026. Exige el 95,01% del capital
+  //     (dispensable). Su web da vencimiento el 14-ene-2027 y
+  //     liquidación el 19-ene; una nota de prensa del 18-dic habla de
+  //     28-ene y 4-feb: compruébalo en el aviso de oferta.
   //   - 4 Tech Plus (Tomás Milmo): MXN 1,346, vigente hasta el 28-dic.
+  //     Exige el 50,1% y es la que respaldan los consejeros.
   // offerPrice es la oferta MÁS ALTA en este momento: actualízalo si
   // alguna de las dos vuelve a subir. Operación entera en MXN, sin pata
   // corta ni conversión de divisa.
@@ -412,7 +414,8 @@ let SITUATIONS = [
     currency: 'MXN',
     threshold: 4,        // provisional
     thresholdExit: 1,    // provisional
-    mergerDate: '2027-02-04', // liquidación prevista de la oferta de Flō
+    mergerDate: '2027-01-19', // liquidación de la oferta de Flō según su web
+    mergerDateEstimated: true,
     detailUrl: 'ctaxtela.html',
   },
 
