@@ -73,6 +73,11 @@
   }
   .board-head span:nth-child(2), .board-head span:nth-child(3), .board-head span:nth-child(4){ text-align:center; }
 
+  .board-empty{
+    border:1px dashed var(--line); border-radius:12px; padding:28px 20px; text-align:center;
+    color:var(--ink-dim); font-family:var(--font-mono); font-size:.82rem;
+  }
+
   /* ── SITUATION ROW (ya no es <a>: la navegación se dispara por JS
        y se ignora si el click viene de un input/botón interactivo) ── */
   .situation{
@@ -212,7 +217,7 @@
     <div id="board-body"><!-- filas insertadas por JS --></div>
   </div>
 
-  <div class="section-heading">Archivadas</div>
+  <div class="section-heading" id="static-heading">Archivadas</div>
   <div class="board" id="static-board"><!-- filas insertadas por JS --></div>
 
   <div id="footer-credit">Monitor de arbitraje de situaciones especiales por Todd Lott y Phyera</div>
@@ -245,251 +250,156 @@ const FX_SYMBOL = 'USD';
 
 // Situaciones con seguimiento en vivo (datos de mercado + spreads).
 const SITUATIONS = [
-  // ── European Lithium / Critical Metals ────────────────────────
-  // Share scheme of arrangement (Part 5.1 Corporations Act): CRML
-  // adquiere el 100% de European Lithium (ASX: EUR · FRA: PF8 · OTC:
-  // EULIF). El Scheme VWAP de CRML (23-sep a 20-oct-2026) quedó en o por
-  // debajo del suelo de US$8, así que el ratio es el MÁXIMO y ya es fijo:
-  // 0,045 New CRML Shares por acción EUR (anuncio ASX 21-oct-2026).
-  // Juntas aprobadas el 22-oct (99,96%). Second Court Hearing 26-oct;
-  // último día de cotización en ASX 27-oct; Record Date 29-oct;
-  // Implementation 5-nov; nuevas CRML cotizan en NASDAQ el 6-nov.
-  //
-  // Se compra PF8 en Frankfurt (EUR) y se shortea CRML (USD): el precio
-  // de CRML se pasa a EUR con el par EUR.USD. OJO: con ~777 acciones o
-  // menos en la Record Date se recibe efectivo (Sale Facility) en vez de
-  // CRML; el detalle (pf8.html) avisa de ello, este board no.
+  // ── Sportsman's Warehouse / Great Outdoors Group (Bass Pro) ───
+  // OPA en efectivo a $3,05 seguida de fusión 251(h) (sin voto de
+  // accionistas). Merger Agreement del 14-dic-2026; la OPA debe lanzarse
+  // en un máximo de 10 días hábiles y dura inicialmente otros 10. Cierre
+  // "a principios de 2027"; fecha límite 14-abr-2027. Sin condición de
+  // financiación. El riesgo es antitrust: hay reverse termination fee de
+  // $15M si lo bloquea competencia, y el intento de 2020-21 de este
+  // mismo comprador (a $18) se abandonó por la FTC.
+  // mergerDate es una ESTIMACIÓN: fíjala cuando salga el Schedule TO.
   {
-    id: 'pf8-crml',
-    type: 'ratio_fx',
-    targetSymbol: 'PF8',
-    targetCurrency: 'EUR',
-    targetName: 'European Lithium (PF8 · Tradegate/gettex, EUR)',
-    acquirerSymbol: 'CRML',
-    acquirerCurrency: 'USD',
-    acquirerName: 'Critical Metals Corp. (CRML · NASDAQ, USD)',
-    fxSymbol: 'EUR',     // Forex("EURUSD") -> symbol base "EUR", bid/ask en USD por 1 EUR
-    fxBase: 'EUR',
-    fxQuote: 'USD',
-    ratio: 0.045,
-    threshold: 3,
-    thresholdExit: 0.5,
-    mergerDate: '2026-11-06',
-    detailUrl: 'pf8.html',
+    id: 'spwh',
+    type: 'fixed',
+    targetSymbol: 'SPWH',
+    targetName: "Sportsman's Warehouse (SPWH)",
+    acquirerName: 'Great Outdoors Group (efectivo)',
+    cashTag: 'OPA + fusión 251(h) · antitrust',
+    offerPrice: 3.05,
+    threshold: 10,       // provisional
+    thresholdExit: 3,    // provisional
+    mergerDate: '2027-02-15', // ESTIMACIÓN; límite contractual 14-abr-2027
+    detailUrl: 'spwh.html',
+  },
+
+  // ── Aurora Cannabis / Organigram ──────────────────────────────
+  // Plan of arrangement (BC): Organigram (OGI, no "OGN") adquiere Aurora
+  // por C$7,80 por acción. Tres alternativas a elegir:
+  //   - Cash:        C$7,80                      (prorrateada)
+  //   - Share:       5,8626 OGI                  (prorrateada)
+  //   - Combination: C$3,75 + 3,0431 OGI         (sin prorrateo)
+  // Se modela la Combination: es la que se recibe por defecto si no se
+  // hace una elección válida, y los topes agregados de efectivo y de
+  // acciones son justo C$3,75 y 3,0431 por acción, así que es también el
+  // resultado si las otras dos se prorratean al máximo.
+  //
+  // Juntas de ambas compañías el 23-dic-2026; Final Order hacia el
+  // 30-dic; cierre previsto en enero de 2027, no antes del 6-ene.
+  // Aprobaciones regulatorias ya obtenidas (Competition Bureau, FDI
+  // alemán). Sigue viva la OPA hostil de Curaleaf (vence 25-ene-2027).
+  //
+  // DIVISAS: el efectivo es en CAD. `currency` es la divisa en la que el
+  // streamer publica ACB y OGI: 'USD' si es la línea de NASDAQ (entonces
+  // los C$3,75 se pasan a USD con el par USD.CAD), 'CAD' si es la de TSX
+  // (entonces no se convierte nada). Ajústalo a lo que publique el feed.
+  {
+    id: 'acb-ogi',
+    type: 'ratio_cash',
+    targetSymbol: 'ACB',
+    targetName: 'Aurora Cannabis (ACB)',
+    acquirerSymbol: 'OGI',
+    acquirerName: 'Organigram Global (OGI)',
+    ratio: 3.0431,
+    cashPerShare: 3.75,
+    cashCurrency: 'CAD',
+    currency: 'USD',
+    infoTag: 'Combination: C$3,75 + 3,0431 OGI',
+    threshold: 3,        // provisional
+    thresholdExit: 0.5,  // provisional
+    mergerDate: '2027-01-08', // ESTIMACIÓN: "enero de 2027, no antes del 6-ene"
+    detailUrl: 'acb-ogi.html',
+  },
+
+  // ── Controladora Axtel / Flō Networks (Transtelco) ────────────
+  // Guerra de OPAs en efectivo, en MXN, por Controladora Axtel (BMV:
+  // CTAXTEL A), la tenedora de Axtel:
+  //   - Flō Networks (Transtelco Acquisitions X): MXN 1,473 por acción
+  //     tras la subida del 18-dic-2026. Según la prensa vence el
+  //     28-ene-2027 con liquidación el 4-feb (otra fuente da aún el
+  //     14-ene: compruébalo en el aviso de oferta).
+  //   - 4 Tech Plus (Tomás Milmo): MXN 1,346, vigente hasta el 28-dic.
+  // offerPrice es la oferta MÁS ALTA en este momento: actualízalo si
+  // alguna de las dos vuelve a subir. Operación entera en MXN, sin pata
+  // corta ni conversión de divisa.
+  {
+    id: 'ctaxtela',
+    type: 'fixed',
+    targetSymbol: 'CTAXTELA',
+    targetName: 'Controladora Axtel (CTAXTEL A · BMV, MXN)',
+    acquirerName: 'Flō Networks (efectivo)',
+    cashTag: 'OPA · ofertas competidoras',
+    infoTag: 'MXN 1,473 Flō · 1,346 4 Tech Plus',
+    offerPrice: 1.473,   // MXN por acción
+    threshold: 4,        // provisional
+    thresholdExit: 1,    // provisional
+    mergerDate: '2027-02-04', // liquidación prevista de la oferta de Flō
+    detailUrl: 'ctaxtela.html',
+  },
+
+  // ── TNR Gold / Altius Minerals ────────────────────────────────
+  // Plan of arrangement (BC): por cada acción de TNR se reciben 0,0072
+  // acciones de Altius (TSX: ALS) y 0,25 acciones de una SpinCo nueva
+  // (proyecto Shotgun, Alaska). Las dos patas cotizan en CAD (TNR en
+  // TSXV, ALS en TSX), así que no hay conversión de divisa.
+  //
+  // La SpinCo todavía no cotiza. `cashPerShare` NO es efectivo: es su
+  // valor ESTIMADO por acción de TNR (0,25 × ~C$0,40 = C$0,10, el valor
+  // implícito del anuncio, que encaja con la colocación de C$2,2M de
+  // Altius). Es ~1/5 de la contraprestación y no se puede cubrir: si
+  // prefieres ser conservador, bájalo o ponlo a 0.
+  //
+  // Junta prevista como muy tarde el 22-dic-2026 (66⅔% + mayoría de la
+  // minoría); cierre "en torno al 1T 2027". mergerDate es ESTIMACIÓN.
+  {
+    id: 'tnr-als',
+    type: 'ratio_cash',
+    targetSymbol: 'TNR',
+    targetName: 'TNR Gold (TNR · TSXV, CAD)',
+    acquirerSymbol: 'ALS',
+    acquirerName: 'Altius Minerals (ALS · TSX, CAD)',
+    ratio: 0.0072,
+    cashPerShare: 0.10,  // valor ESTIMADO de 0,25 SpinCo, no efectivo
+    infoTag: 'incl. SpinCo ≈ C$0,10 (estimación)',
+    threshold: 5,        // provisional
+    thresholdExit: 1,    // provisional
+    mergerDate: '2027-02-15', // ESTIMACIÓN: "1T 2027"
+    detailUrl: 'tnr-als.html',
+  },
+
+  // ── Yatra Online, Inc. / ixigo ────────────────────────────────
+  // NO es una OPA sobre YTRA. La matriz de NASDAQ vende su participación
+  // de control en Yatra India (hasta el 62,66%) a ixigo (Le Travenues) a
+  // ₹110 por acción —hasta ~₹1.081 crore, unos $117,4M brutos— y después
+  // se liquida: reparte la caja neta, se excluye de NASDAQ y se da de
+  // baja en la SEC. Requiere voto de accionistas (el 50,1% ya se ha
+  // comprometido a favor); fecha límite de la venta 15-abr-2027.
+  //
+  // La compañía NO ha publicado importe por acción ni fecha de reparto:
+  // del bruto hay que restar impuestos, ajustes de circulante, acreedores
+  // y costes de liquidación. Por eso offerPrice va a null y la fila sale
+  // en "sin datos" (sin spread, sin TIR y sin alarmas) hasta que pongas
+  // tu propia estimación del reparto neto por acción en USD.
+  {
+    id: 'ytra',
+    type: 'fixed',
+    targetSymbol: 'YTRA',
+    targetName: 'Yatra Online, Inc. (YTRA)',
+    acquirerName: 'Venta a ixigo + liquidación',
+    cashTag: 'Liquidación · voto accionistas',
+    infoTag: '⚠ reparto por acción sin definir',
+    offerPrice: null,    // reparto neto por acción (USD): pendiente
+    threshold: 10,       // provisional
+    thresholdExit: 2,    // provisional
+    mergerDate: '2027-04-15', // fecha límite de la venta; el reparto es posterior
+    detailUrl: 'ytra.html',
   },
 ];
 
 // Situaciones archivadas: solo un enlace de navegación, sin símbolos
 // suscritos, sin datos de mercado y sin ninguna función de seguimiento
 // o alarma. Conservan todos sus campos para poder reactivarlas.
-const STATIC_SITUATIONS = [
-  {
-    id: 'perf',
-    type: 'fixed',             // OPA en efectivo: un solo símbolo + precio de oferta fijo
-    targetSymbol: 'PERF',
-    targetName: 'Perfect Corp (PERF)',
-    acquirerName: 'Fusión going-private (efectivo)',
-    cashTag: 'Fusión · voto accionistas',
-    offerPrice: 2.00,    // $ por acción en efectivo, según el Merger Agreement
-    threshold: 7,        // % — umbral de entrada de esta situación
-    thresholdExit: 1,    // % — umbral de salida de esta situación
-    mergerDate: '2026-12-31', // fecha estimada de cierre (placeholder, sin fecha oficial confirmada)
-    detailUrl: 'perf.html',
-  },
-    {
-    // Oferta de canje del propio emisor, no una fusión: Presidio ofrece
-    // 5,5 acciones nuevas de su ordinaria (SQFT) por cada preferente
-    // Serie D (SQFTP). Es "any and all": sin prorrateo ni tope, así que
-    // no hay que modelar un escenario alternativo como en RMAX/REAX.
-    //
-    // OJO con la fecha: el prospecto preliminar del S-4/A (21-ago-2026)
-    // deja la Expiration Date literalmente en blanco porque el registro
-    // aún no era efectivo, y la liquidación se espera cuatro días
-    // hábiles después. mergerDate es una ESTIMACIÓN, así que la columna
-    // TIR de esta fila vale menos que la de las demás: actualízala en
-    // cuanto salga el prospecto definitivo.
-    id: 'sqftp-sqft',
-    type: 'ratio',             // canje de acciones puro
-    targetSymbol: 'SQFTP',
-    targetName: 'Presidio Series D 9,375% (SQFTP)',
-    acquirerSymbol: 'SQFT',
-    acquirerName: 'Canje por Serie A Common (SQFT)',
-    ratio: 5.5,
-    threshold: 40,       // % — spread ancho: descuenta borrow caro y riesgo de que no cierre
-    thresholdExit: 15,
-    mergerDate: '2026-09-30',
-    detailUrl: 'sqftp.html',
-  },
-  // ── Medtronic / MiniMed ───────────────────────────────────────
-  // Exchange offer (split-off), NO es una fusión ni un canje con ratio
-  // fijo: Medtronic ofrece canjear acciones de MDT por acciones de
-  // MMED con un 7% de descuento, con el ratio final determinado por la
-  // media de VWAP de los 3 días previos al vencimiento (5-7 oct 2026) y
-  // topado en 4,5939 MMED por MDT. `ratio` de abajo es el INDICATIVO
-  // del 9-11 de septiembre — actualízalo a mano siguiendo
-  // dfking.com/MDTSeparation mientras dure la oferta, y fíjalo al
-  // definitivo en cuanto se anuncie (noche 7-oct / mañana 8-oct).
-  //
-  // Igual que en aagaf-bhll, hay riesgo de prorrateo si la oferta se
-  // sobre-suscribe, salvo para quien entregue un odd lot completo
-  // (<100 acciones MDT, titular beneficiario) — el detalle (mdt-mmed.html)
-  // incluye un modo dedicado para eso; este board solo muestra el spread
-  // bruto del canje, no lo condiciona al tamaño odd lot.
-  {
-    id: 'mdt-mmed',
-    type: 'ratio',
-    targetSymbol: 'MDT',
-    targetName: 'Medtronic (MDT)',
-    acquirerSymbol: 'MMED',
-    acquirerName: 'Exchange offer por MiniMed (MMED)',
-    ratio: 4.5939,        // INDICATIVO — actualizar mientras dure la oferta
-    threshold: 7,
-    thresholdExit: 1.5,
-    mergerDate: '2026-10-09', // vencimiento de la oferta; entrega real es semanas después
-    detailUrl: 'mdt-mmed.html',
-  },
-  // ── Bunker Hill / Silver47 ────────────────────────────────────
-  // Canje de acciones puro: 0,1724 acciones de Bunker Hill por cada
-  // acción de Silver47. Las dos compañías cotizan en dos plazas
-  // (Silver47 en TSXV y OTCQX; Bunker Hill en TSX y OTCQB), pero el
-  // CORTO solo se puede abrir en BHLL. Con la pata corta fijada, lo
-  // único elegible es dónde se compra el objetivo, así que la operación
-  // se parte en dos filas que comparten el mismo corto:
-  //
-  //   A) comprar AAGAF (USD) / shortear BHLL (USD)   -> misma divisa
-  //   B) comprar AGA   (CAD) / shortear BHLL (USD)   -> cruzada
-  //
-  // Van como dos filas y no como una porque en la SALIDA la plaza no se
-  // elige: se vende donde se tiene la posición. Una sola fila con "la
-  // mejor de las dos" dejaría sin señal de salida a quien tuviera la
-  // otra pata.
-  {
-    id: 'aagaf-bhll',
-    type: 'ratio',
-    targetSymbol: 'AAGAF',
-    targetName: 'Silver47 (AAGAF · OTCQX)',
-    acquirerSymbol: 'BHLL',
-    acquirerName: 'Bunker Hill Mining (BHLL · OTCQB)',
-    ratio: 0.1724,
-    threshold: 6,        // % — la plaza limpia: se compra AAGAF y al cierre se reciben BHLL
-    thresholdExit: 1.5,
-    mergerDate: '2026-11-30',  // juntas como muy tarde el 15-nov; cierre "poco después"
-    detailUrl: 'aagaf-bhll.html',
-  },
-  {
-    // Misma operación, comprando en Toronto. Exige más spread que la
-    // fila de arriba por dos costes que el spread no captura:
-    //   - riesgo de divisa abierto hasta noviembre (compra en CAD contra
-    //     corto en USD), y
-    //   - descuadre de entrega: comprando AGA se reciben acciones BNKR
-    //     en Canadá, no BHLL, y pasar la posición de CDS a DTC para
-    //     cubrir el corto lleva días y cuesta.
-    id: 'aga-bhll',
-    type: 'ratio_fx',
-    targetSymbol: 'AGA',
-    targetCurrency: 'CAD',
-    targetName: 'Silver47 (AGA · TSXV, CAD)',
-    acquirerSymbol: 'BHLL',
-    acquirerCurrency: 'USD',
-    acquirerName: 'Bunker Hill Mining (BHLL · OTCQB, USD)',
-    ratio: 0.1724,
-    threshold: 9,
-    thresholdExit: 2.5,
-    mergerDate: '2026-11-30',
-    detailUrl: 'aagaf-bhll.html',
-  },
-    // ── Brookfield Bancshares / NSTS Bancorp ─────────────────────
-  // Fusión 100% en efectivo (no OPA): ~$14.28 por acción, calculado
-  // como ($73.662M − pagos a opciones) ÷ acciones en circulación y
-  // reducido dólar a dólar si los gastos de la transacción superan
-  // $4.5M, así que el precio final podría quedar algo por debajo.
-  // Pendientes: voto de la mayoría del capital (junta sin fecha aún),
-  // aprobación de la FRB (solicitud 8-jul-2026) y OCC para el banco
-  // (13-ago-2026); OCC del comprador ya aprobada el 10-ago-2026.
-  // Fecha límite del acuerdo: 12-feb-2027. mergerDate es una
-  // ESTIMACIÓN ("cierre esperado en 2026" según el PREM14A del
-  // 14-ago-2026): afínala cuando salga el proxy definitivo con la
-  // fecha de la junta.
-  {
-    id: 'nsts',
-    type: 'fixed',
-    targetSymbol: 'NSTS',
-    targetName: 'NSTS Bancorp (NSTS)',
-    acquirerName: 'Brookfield Bancshares (efectivo)',
-    cashTag: 'Fusión · voto accionistas · FRB',
-    offerPrice: 14.28,   // $ por acción, aprox.; sujeto a ajuste a la baja
-    threshold: 4,        // % — mismos umbrales que nsts.html
-    thresholdExit: 1,
-    mergerDate: '2026-12-15', // ESTIMACIÓN; límite contractual 12-feb-2027
-    detailUrl: 'nsts.html',
-  },
-  {
-    id: 'gbcs',
-    type: 'fixed',
-    targetSymbol: 'GBCS',
-    targetName: 'Selectis Health (GBCS)',
-    acquirerName: 'Black Pearl Equities (efectivo)',
-    offerPrice: 5.75,
-    threshold: 7,
-    thresholdExit: 2,
-    mergerDate: '2026-08-25',
-    detailUrl: 'gbcs.html',
-  },
-  {
-    id: 'chmi-mitt',
-    type: 'ratio_cash',
-    targetSymbol: 'CHMI',
-    targetName: 'Cherry Hill Mortgage (CHMI)',
-    acquirerSymbol: 'MITT',
-    acquirerName: 'TPG Mortgage Investment Trust (MITT)',
-    ratio: 0.3063,
-    cashPerShare: 0.93,
-    threshold: 7,
-    thresholdExit: 2,
-    mergerDate: '2026-12-15',
-    detailUrl: 'chmi-mitt.html',
-  },
-  {
-    id: 'rmax-reax',
-    type: 'ratio',
-    targetSymbol: 'RMAX',
-    targetName: 'RE/MAX Holdings (RMAX)',
-    acquirerSymbol: 'REAX',
-    acquirerName: 'The Real Brokerage (REAX)',
-    ratio: 5.15,          // ya post-consolidación 10-por-1 de REAX
-    threshold: 1,
-    thresholdExit: 0.1,
-    mergerDate: '2026-11-30',
-    detailUrl: 'rmax-reax.html',
-  },
-  {
-    id: 'tmrc-usar',
-    targetName: 'Texas Mineral Resources (TMRC)',
-    acquirerName: 'USA Rare Earth (USAR)',
-    targetSymbol: 'TMRC',
-    acquirerSymbol: 'USAR',
-    detailUrl: 'tmrc-usar.html',
-  },
-
-  {
-    // Solo se modela la Share Consideration (0,5537 acciones de WFRD por
-    // acción de NCSM): no está sujeta a prorrateo ni ajustes, y es la
-    // opción por defecto para quien no haga una elección válida antes
-    // del Election Deadline (31-ago-2026, 17:00 ET). La alternativa
-    // mixta del acuerdo sí prorratea y por eso queda fuera del board.
-    id: 'ncsm-wfrd',
-    type: 'ratio',
-    targetSymbol: 'NCSM',
-    targetName: 'NCS Multistage (NCSM)',
-    acquirerSymbol: 'WFRD',
-    acquirerName: 'Weatherford International (WFRD)',
-    ratio: 0.5537,
-    threshold: 0.5,
-    thresholdExit: 0.1,
-    mergerDate: '2026-09-01',
-    detailUrl: 'ncsm-wfrd.html',
-  },
-];
+const STATIC_SITUATIONS = [];
 
 // ── Borrow rate automático desde Supabase ──
 // Todas las situaciones con `acquirerSymbol` tienen a esa pata como
@@ -582,6 +492,19 @@ function fxConvert(price, from, to, fx, base = 'USD', quote = 'CAD'){
     return isNaN(ask) || ask<=0 ? NaN : price/ask;
   }
   return NaN;
+}
+
+// ¿El efectivo de una situación ratio_cash está en una divisa distinta
+// de la de cotización de sus dos patas? (p. ej. ACB/OGI cotizando en USD
+// con efectivo en CAD). En ese caso hace falta el par de divisas.
+function needsCashFx(sit){
+  return sit.type === 'ratio_cash' && !!sit.cashCurrency && !!sit.currency && sit.cashCurrency !== sit.currency;
+}
+
+// Tag informativo opcional de una situación (sit.infoTag): qué opción
+// de la contraprestación se modela, estimaciones incluidas, etc.
+function infoTag(sit){
+  return sit.infoTag ? `<span class="s-tag info">${sit.infoTag}</span>` : '';
 }
 
 // Símbolo del par de divisas de una situación ratio_fx (por defecto el
@@ -877,6 +800,7 @@ function renderRow(sit, computed){
           <span class="s-tag">${sit.targetSymbol}${tExch ? ' · '+tExch : ''}</span>
           ${acquirerTag(sit, aExch)}
           ${fxTag(sit)}
+          ${infoTag(sit)}
           ${borrowTag(sit)}
         </div>
         <div class="s-meta">${fr.texto}</div>
@@ -923,6 +847,7 @@ function renderStaticRow(sit){
         <div class="s-tags">
           <span class="s-tag">${sit.targetSymbol}</span>
           ${acquirerTag(sit, null)}
+          ${infoTag(sit)}
         </div>
       </div>
     </div>
@@ -931,16 +856,28 @@ function renderStaticRow(sit){
 
 function renderStaticBoard(){
   const el = document.getElementById('static-board');
+  const vacio = !STATIC_SITUATIONS.length;
+  // Sin archivadas no se muestra ni el encabezado ni el bloque.
+  document.getElementById('static-heading').style.display = vacio ? 'none' : '';
+  el.style.display = vacio ? 'none' : '';
   el.innerHTML = STATIC_SITUATIONS.map(sit => renderStaticRow(sit)).join('');
 }
 
 async function updateBoard(){
   const body = document.getElementById('board-body');
 
+  // Sin situaciones en seguimiento: mensaje de estado vacío y no se
+  // consulta Supabase.
+  if(!SITUATIONS.length){
+    lastComputedList = [];
+    body.innerHTML = '<div class="board-empty">No hay situaciones en seguimiento.</div>';
+    return;
+  }
+
   try{
     const allSymbols = [...new Set(SITUATIONS.flatMap(s => s.acquirerSymbol ? [s.targetSymbol, s.acquirerSymbol] : [s.targetSymbol]))];
     // El par de divisas solo se pide si alguna situación lo necesita.
-    SITUATIONS.filter(s => s.type === 'ratio_fx').forEach(s => {
+    SITUATIONS.filter(s => s.type === 'ratio_fx' || needsCashFx(s)).forEach(s => {
       const fxSym = fxSymbolOf(s);
       if(!allSymbols.includes(fxSym)) allSymbols.push(fxSym);
     });
@@ -954,8 +891,11 @@ async function updateBoard(){
         // OPA en efectivo: spread = precio de oferta fijo / ask (o bid) - 1
         const ask = cleanQuote(t.ask);
         const bid = cleanQuote(t.bid);
-        if(!isNaN(ask) && ask>0) inPct = sit.offerPrice/ask - 1;
-        if(!isNaN(bid) && bid>0) outPct = sit.offerPrice/bid - 1;
+        // Sin precio de oferta definido (p. ej. una liquidación cuyo
+        // reparto aún no se conoce) la fila se queda en "sin datos".
+        const offer = sit.offerPrice > 0 ? sit.offerPrice : NaN;
+        if(!isNaN(offer) && !isNaN(ask) && ask>0) inPct = offer/ask - 1;
+        if(!isNaN(offer) && !isNaN(bid) && bid>0) outPct = offer/bid - 1;
         stampsPorPata = [t.ib_timestamp || t.inserted_at];
       } else if(sit.type === 'ratio_cash'){
         // Canje de acciones + cash fijo por acción (ratio constante):
@@ -965,10 +905,19 @@ async function updateBoard(){
         const aAsk = cleanQuote(a.ask);
         const tBid = cleanQuote(t.bid);
         const tAsk = cleanQuote(t.ask);
-        if(!isNaN(aBid) && !isNaN(tAsk) && tAsk>0) inPct = (sit.ratio*aBid + sit.cashPerShare)/tAsk - 1;
-        if(!isNaN(aAsk) && !isNaN(tBid) && tBid>0) outPct = (sit.ratio*aAsk + sit.cashPerShare)/tBid - 1;
+        // Si el efectivo está en otra divisa que las cotizaciones, se
+        // convierte con el par de divisas (lado conservador); sin tipo
+        // de cambio queda NaN y la fila sale en "sin datos".
+        const cashFx = needsCashFx(sit);
+        const fx = cashFx ? bySymbol[fxSymbolOf(sit)] : null;
+        const cash = cashFx
+          ? fxConvert(sit.cashPerShare, sit.cashCurrency, sit.currency, fx, sit.fxBase, sit.fxQuote)
+          : sit.cashPerShare;
+        if(!isNaN(cash) && !isNaN(aBid) && !isNaN(tAsk) && tAsk>0) inPct = (sit.ratio*aBid + cash)/tAsk - 1;
+        if(!isNaN(cash) && !isNaN(aAsk) && !isNaN(tBid) && tBid>0) outPct = (sit.ratio*aAsk + cash)/tBid - 1;
         aExch = a.primary_exchange;
         stampsPorPata = [t.ib_timestamp || t.inserted_at, a.ib_timestamp || a.inserted_at];
+        if(cashFx) stampsPorPata.push(fx ? (fx.ib_timestamp || fx.inserted_at) : null);
       } else if(sit.type === 'ratio_cash_collar'){
         // Canje de acciones a ratio CON COLLAR (el ratio depende del precio
         // del adquirente según sit.vwapScenario) + cash fijo por acción:
