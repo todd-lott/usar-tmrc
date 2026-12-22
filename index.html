@@ -316,7 +316,7 @@ const DATA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsI
 const db = supabase.createClient(DATA_URL, DATA_KEY);
 
 const INVALID_TICK = -1;
-const STALE_MS = 60000;
+const STALE_MS = 10*60*60*1000;   // 10 h: en valores ilíquidos es normal pasar minutos u horas sin un tick
 
 // Símbolo con el que el streamer publica el par USD.CAD de IDEALPRO.
 // Para Forex("USDCAD") el `symbol` del contrato de IB es la divisa
