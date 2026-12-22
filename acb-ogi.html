@@ -154,17 +154,17 @@
       <a class="back" href="index.html">← Board de situaciones</a>
       <h1>Aurora Cannabis (ACB) <span class="arrow">→</span> Organigram Global (OGI)</h1>
       <div class="tags">
-        <span class="tag">ACB · NASDAQ / TSX</span>
-        <span class="tag">OGI · NASDAQ / TSX</span>
+        <span class="tag">ACB · NASDAQ · USD</span>
+        <span class="tag">OGI · NASDAQ · USD</span>
         <span class="tag">Plan of arrangement (BC)</span>
         <span class="tag" id="tag-borrow">borrow OGI: –</span>
         <span class="tag warn">⚠ OPA hostil de Curaleaf abierta</span>
       </div>
     </div>
     <div class="topright">
-      <div class="seg" id="seg-cur" role="group" aria-label="Divisa de las cotizaciones">
-        <button class="chip" data-cur="USD" title="El feed publica ACB y OGI de NASDAQ, en USD">NASDAQ · USD</button>
-        <button class="chip" data-cur="CAD" title="El feed publica ACB y OGI de TSX, en CAD">TSX · CAD</button>
+      <div class="seg" id="seg-cur" role="group" aria-label="Divisa en la que se muestran las cifras">
+        <button class="chip" data-cur="USD" title="Mostrar precios e importes en dólares estadounidenses">Ver en USD</button>
+        <button class="chip" data-cur="CAD" title="Mostrar precios e importes en dólares canadienses, convertidos con USD.CAD">Ver en CAD</button>
       </div>
       <div class="status" id="status" role="status" aria-live="polite"><span class="dot"></span><span id="status-text">Conectando…</span></div>
     </div>
@@ -300,7 +300,7 @@
   </div>
 
   <div id="footer">
-    Fuentes: anuncio conjunto del 3-nov-2026, circular conjunta y comunicados posteriores de Aurora y Organigram; notificaciones de la oferta de Curaleaf. La divisa elegida arriba debe coincidir con el campo <code>currency</code> de esta situación en el board. No es asesoramiento de inversión.
+    Fuentes: anuncio conjunto del 3-nov-2026, circular conjunta y comunicados posteriores de Aurora y Organigram; notificaciones de la oferta de Curaleaf. Las cotizaciones son las de NASDAQ, en USD; el selector de arriba solo cambia la divisa en la que se muestran. No es asesoramiento de inversión.
   </div>
 </div>
 
@@ -313,8 +313,12 @@ const DATA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsI
 const db = supabase.createClient(DATA_URL, DATA_KEY);
 
 const SYM = { target: 'ACB', acquirer: 'OGI', fx: 'USD', cura: 'CURLF' };  // fx: par USD.CAD (CAD por 1 USD)
+// Divisa en la que el streamer publica ACB y OGI: 'USD' (línea de NASDAQ)
+// o 'CAD' (línea de TSX). El selector de la cabecera NO cambia esto: solo
+// elige en qué divisa se MUESTRAN las cifras, convirtiendo con USD.CAD.
+const FEED_CUR = 'USD';
 const INVALID_TICK = -1;
-const STALE_MS = 60000;
+const STALE_MS = 10*60*60*1000;   // 10 h: en valores ilíquidos es normal pasar minutos u horas sin un tick
 const REFRESH_MS = 10000;
 const BORROW_REFRESH_MS = 5*60*1000;
 const FETCH_TIMEOUT_MS = 15000;
@@ -430,21 +434,28 @@ function market(){
   const q = s => quotes[s] || {};
   const stamp = r => r.ib_timestamp || r.inserted_at || null;
   const cur = A.cur === 'CAD' ? 'CAD' : 'USD';
+  const fxBid = cleanQuote(q(SYM.fx).bid), fxAsk = cleanQuote(q(SYM.fx).ask);
+  // Un único tipo para todas las conversiones (el ask de USD.CAD, el lado
+  // conservador para el efectivo en CAD que se recibe). Al usar el mismo
+  // en las dos patas y en el efectivo, el spread sale idéntico se mire en
+  // USD o en CAD: cambiar de divisa solo cambia la unidad, no el resultado.
+  const k = fxAsk;
+  const conv = (p, from) => from === cur ? p : (from === 'USD' ? p * k : p / k);
+  const feed = p => conv(p, FEED_CUR);
   const m = {
-    cur,
-    tBid: cleanQuote(q(SYM.target).bid), tAsk: cleanQuote(q(SYM.target).ask),
-    aBid: cleanQuote(q(SYM.acquirer).bid), aAsk: cleanQuote(q(SYM.acquirer).ask),
-    fxBid: cleanQuote(q(SYM.fx).bid), fxAsk: cleanQuote(q(SYM.fx).ask),
-    cura: cleanQuote(q(SYM.cura).bid),
+    cur, fxBid, fxAsk,
+    tBid: feed(cleanQuote(q(SYM.target).bid)), tAsk: feed(cleanQuote(q(SYM.target).ask)),
+    aBid: feed(cleanQuote(q(SYM.acquirer).bid)), aAsk: feed(cleanQuote(q(SYM.acquirer).ask)),
+    cura: cleanQuote(q(SYM.cura).bid),       // CURLF, siempre en USD
   };
-  m.fxMid = (m.fxBid + m.fxAsk) / 2;
-  // Conversión conservadora, como en el board: lo que se RECIBE se
-  // valora por el lado del par que da menos.
-  m.cadToCur = cad => cur === 'CAD' ? cad : cad / m.fxAsk;
-  m.usdToCur = usd => cur === 'USD' ? usd : usd * m.fxBid;
-  m.ogiCad = cur === 'CAD' ? (m.aBid + m.aAsk)/2 : (m.aBid + m.aAsk)/2 * m.fxMid;
-  // Frescura: el dato más viejo de las patas que entran en el spread.
-  const need = [SYM.target, SYM.acquirer].concat(cur === 'USD' ? [SYM.fx] : []);
+  m.converted = cur !== FEED_CUR;
+  m.cadToCur = cad => conv(cad, 'CAD');
+  m.usdToCur = usd => conv(usd, 'USD');
+  m.ogiCad = cur === 'CAD' ? (m.aBid + m.aAsk)/2 : (m.aBid + m.aAsk)/2 * k;   // OGI en CAD, para el punto de equilibrio
+  // Frescura: el dato más viejo de las patas que entran en el spread. El
+  // par de divisas cuenta siempre que haya algo que convertir.
+  const usaFx = !(FEED_CUR === 'CAD' && cur === 'CAD');
+  const need = [SYM.target, SYM.acquirer].concat(usaFx ? [SYM.fx] : []);
   const ts = need.map(s => stamp(q(s))).filter(Boolean).map(x => new Date(x).getTime());
   m.age = ts.length === need.length ? Date.now() - Math.min(...ts) : NaN;
   m.stale = !(m.age <= STALE_MS);
@@ -506,10 +517,10 @@ function render(){
   setHtml('legs', '<thead><tr><th>Pata</th><th>Bid</th><th>Ask</th><th>Tick</th><th>Por 1 ACB</th></tr></thead><tbody>'
     + leg(`ACB <small>${cur}</small>`, m.tBid, m.tAsk, m.ages[SYM.target], 'comprar 1')
     + leg(`OGI <small>${cur}</small>`, m.aBid, m.aAsk, m.ages[SYM.acquirer], `shortear ${DEAL.comboShares}`)
-    + leg('USD.CAD', m.fxBid, m.fxAsk, m.ages[SYM.fx], cur === 'USD' ? `C$${DEAL.comboCash} → ${fPx(m.cadToCur(DEAL.comboCash))} $` : 'no se usa')
+    + leg('USD.CAD', m.fxBid, m.fxAsk, m.ages[SYM.fx], cur === 'USD' ? `C$${DEAL.comboCash} → ${fPx(m.cadToCur(DEAL.comboCash))} $` : (m.converted ? 'precios × ' + fPx(m.fxAsk) : 'no se usa'))
     + '</tbody>');
-  setText('legs-note', isNaN(fee) ? 'Sin tasa de borrow para OGI: la TIR mostrada es bruta.'
-    : `Borrow de OGI al ${fee.toFixed(2)}% anual: ${isNaN(borrowPct) ? '–' : borrowPct.toFixed(2)} % del nominal comprado hasta el cierre.`);
+  setText('legs-note', (m.converted ? `Cotizaciones de ${FEED_CUR === 'USD' ? 'NASDAQ, en USD' : 'TSX, en CAD'}, mostradas en ${cur} al cambio de USD.CAD. ` : '') + (isNaN(fee) ? 'Sin tasa de borrow para OGI: la TIR mostrada es bruta.'
+    : `Borrow de OGI al ${fee.toFixed(2)}% anual: ${isNaN(borrowPct) ? '–' : borrowPct.toFixed(2)} % del nominal comprado hasta el cierre.`));
 
   // ── ¿efectivo o acciones?
   const better = m.ogiCad > BREAKEVEN_OGI_CAD ? 'acciones' : 'efectivo';
