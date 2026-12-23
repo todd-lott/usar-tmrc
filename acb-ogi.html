@@ -561,10 +561,19 @@ function annualized(pct, days){
 // real. Mismo criterio que _borrow_real() en el bot de administración.
 // `price` va en la divisa en la que cotiza la pata corta.
 const BORROW_BASE = 360;             // IBKR devenga el borrow en base 360
-function borrowReal(feePublished, price){
+// divisa -> (multiplicador, unidad a la que se redondea AL ALZA). Misma
+// tabla que COLATERAL_IBKR en ib-borrow-rate.py.
+const COLATERAL_IBKR = { USD: [1.02, 1], CAD: [1.02, 1], EUR: [1.05, 0.01], CHF: [1.05, 0.01], GBP: [1.05, 0.01], HKD: [1.05, 0.01] };
+function colateralDe(price, currency){
+  const regla = COLATERAL_IBKR[currency];
+  if(!regla || !(price > 0)) return NaN;
+  const unidades = Math.ceil(Math.round(price * regla[0] / regla[1] * 1e9) / 1e9);
+  return Math.max(unidades, 1) * regla[1];
+}
+function borrowReal(feePublished, price, currency = 'USD', colateral = NaN){
   if(!(feePublished >= 0) || !(price > 0)) return NaN;
-  const colateral = Math.max(Math.ceil(Math.round(price * 1.02 * 1e9) / 1e9), 1);
-  return feePublished * colateral / price;
+  const col = colateral > 0 ? colateral : colateralDe(price, currency);
+  return isNaN(col) ? NaN : feePublished * col / price;
 }
 // Coste del corto hasta el cierre, en % de lo pagado por la pata larga.
 function borrowCostPct(shortNotional, longCost, feeReal, days){
@@ -659,7 +668,16 @@ function market(){
   const b = borrowRows.find(r => rowCur(r) === Q.cur) || borrowRows[0] || null;
   m.fee = b && b.fee_rate !== null && b.fee_rate !== undefined ? Math.abs(Number(b.fee_rate)) : NaN;
   m.shortPx = cleanQuote(Q.row.bid);                 // precio nativo de la pata corta
-  m.feeReal = borrowReal(m.fee, m.shortPx);
+  // Colateral: el que guarda el monitor de borrow (ib-borrow-rate.py) si
+  // lo hay; si no, se calcula aquí con la misma regla.
+  m.colateral = b && Number(b.precio_colateral) > 0 ? Number(b.precio_colateral) : colateralDe(m.shortPx, Q.cur);
+  m.feeReal = borrowReal(m.fee, m.shortPx, Q.cur, m.colateral);
+  // Para la etiqueta se enseña el fee real que publica el monitor, que es
+  // el mismo número que sale en Discord; el cálculo usa el de arriba.
+  m.feeRealLabel = b && b.fee_rate_efectivo !== null && b.fee_rate_efectivo !== undefined ? Number(b.fee_rate_efectivo) : m.feeReal;
+  m.disponible = b && b.available_num !== null && b.available_num !== undefined ? Number(b.available_num) : NaN;
+  m.dispBaja = !!(b && b.disponibilidad_baja) || m.disponible === 0;
+  m.shortCur = Q.cur;
   return m;
 }
 
@@ -713,7 +731,9 @@ function render(){
     : (isNaN(tirNet) ? `bruta · sin borrow · a ${days} días` : `neta · bruta ${fPct(tirGross, 1)} · a ${days} días`));
   setText('k-val', isNaN(valIn) ? '–' : fPx(valIn) + ' ' + cur, 'k-value' + (isNaN(valIn) ? ' dim' : ''));
   setText('k-val-sub', isNaN(valIn) ? '\u00a0' : `frente a ${fPx(m.tAsk)} del ask`);
-  setText('tag-borrow', isNaN(fee) ? '⚠ borrow OGI: sin datos' : `borrow OGI · ${LINES[m.Q.cur]}: ${fee.toFixed(2)}%${isNaN(m.feeReal) ? '' : ' → real ' + m.feeReal.toFixed(2) + '%'}`, 'tag' + (isNaN(fee) ? ' warn' : ''));
+  setText('tag-borrow', isNaN(fee) ? '⚠ borrow OGI: sin datos'
+    : `${m.dispBaja ? '⚠ ' : ''}borrow OGI · ${LINES[m.Q.cur]}: ${fee.toFixed(2)}%${isNaN(m.feeRealLabel) ? '' : ' → real ' + m.feeRealLabel.toFixed(2) + '%'}${isNaN(m.disponible) ? '' : ' · disp. ' + m.disponible.toLocaleString('es-ES')}`,
+    'tag' + (isNaN(fee) || m.dispBaja ? ' warn' : ''));
 
   // ── patas
   const plaza = x => x.missing ? 'sin cotización' : `${LINES[x.cur]} · ${x.cur}${x.cur !== cur ? ' → ' + cur : ''}`;
@@ -727,7 +747,8 @@ function render(){
   setText('legs-note', (m.convertidas.length
     ? `El feed no publica ${m.convertidas.join(' ni ')} en ${LINES[cur]} (${cur}): se muestra la otra plaza convertida con USD.CAD. Añade esa línea a la watchlist para verla nativa. `
     : '') + (isNaN(fee) ? 'Sin tasa de borrow para OGI: la TIR mostrada es bruta.'
-    : `Borrow de OGI: ${fee.toFixed(2)}% publicado → ${isNaN(m.feeReal) ? '–' : m.feeReal.toFixed(2)}% real sobre el precio (IBKR lo cobra sobre el colateral, redondeado al alza a la unidad). Hasta el cierre: ${isNaN(borrowPct) ? '–' : borrowPct.toFixed(2)} % de lo pagado por ACB.`));
+    : `Borrow de OGI: ${fee.toFixed(2)}% publicado → ${isNaN(m.feeRealLabel) ? '–' : m.feeRealLabel.toFixed(2)}% real sobre el precio (IBKR lo cobra sobre el colateral, redondeado al alza a la unidad). Hasta el cierre: ${isNaN(borrowPct) ? '–' : borrowPct.toFixed(2)} % de lo pagado por ACB.`
+      + (m.dispBaja ? ` ⚠ Disponibilidad baja: quedan ${isNaN(m.disponible) ? 'pocas' : m.disponible.toLocaleString('es-ES')} acciones prestables en IBKR.` : '')));
 
   // ── ¿efectivo o acciones?
   const better = m.ogiCad > BREAKEVEN_OGI_CAD ? 'acciones' : 'efectivo';
@@ -874,6 +895,28 @@ async function fetchFxSamples(since){
   return out;
 }
 
+// Histórico del borrow (tabla `borrow_rates`, la que alimenta
+// ib-borrow-rate.py en cada pasada): fee publicado y colateral en cada
+// momento, para que la serie neta use el borrow de entonces y no el de
+// hoy. Se piden unos días de más para tener el valor vigente al empezar
+// el periodo. Si la tabla no es legible, se devuelve vacío.
+async function fetchBorrowHistory(since, currency){
+  try{
+    const { data, error } = await db.from('borrow_rates')
+      .select('checked_at,fee_rate,precio_colateral')
+      .eq('symbol', SYM.acquirer).eq('currency', currency)
+      .gte('checked_at', new Date(since - 7*24*3600*1000).toISOString())
+      .order('checked_at', { ascending: true }).limit(1000);
+    if(error) throw error;
+    return (data || []).filter(r => r.fee_rate !== null && r.fee_rate !== undefined)
+      .map(r => [new Date(r.checked_at).getTime(), Math.abs(Number(r.fee_rate)), Number(r.precio_colateral)])
+      .filter(x => !isNaN(x[0]) && !isNaN(x[1]));
+  }catch(e){
+    console.warn('Sin histórico de borrow:', (e && e.message) || e);
+    return [];
+  }
+}
+
 function downsample(pts){
   if(pts.length <= HIST.maxPoints) return pts;
   const step = Math.ceil(pts.length / HIST.maxPoints);
@@ -889,10 +932,12 @@ async function loadHistory(m, key){
   document.querySelectorAll('#range-tabs button').forEach(b => { b.disabled = true; });
   try{
     const since = rangeSince(parseRange(A.range));
-    const [{ rows, truncated }, fx] = await Promise.all([
+    const [{ rows, truncated }, fx, bh] = await Promise.all([
       fetchHistoryRows([SYM.target, SYM.acquirer], new Date(since).toISOString()),
       m.usaFx ? fetchFxSamples(since) : Promise.resolve([]),
+      fetchBorrowHistory(since, m.Q.cur),
     ]);
+    let bi = 0;
     const cur = m.cur;
     const cierre = new Date(A.date + 'T00:00:00').getTime();
     let tb = NaN, ta = NaN, ab = NaN, aa = NaN, fi = 0;
@@ -915,16 +960,19 @@ async function loadHistory(m, key){
       if(ta > 0 && ab > 0){
         const largo = conv(ta, m.T.cur), corto = DEAL.comboShares * conv(ab, m.Q.cur);
         let v = ((corto + cash) / largo - 1) * 100;
-        // Entrada neta del corto: borrow real (con el fee de hoy, el único
-        // que se conoce) por los días que quedaban hasta el cierre.
+        // Entrada neta del corto: borrow real por los días que quedaban
+        // hasta el cierre.
         const dias = Math.max(1, Math.ceil((cierre - t) / 86400000));
-        const real = borrowReal(m.fee, ab);
+        // Fee y colateral vigentes en ese instante; sin histórico, los de hoy.
+        while(bi + 1 < bh.length && bh[bi + 1][0] <= t) bi++;
+        const feeT = bh.length ? bh[bi][1] : m.fee;
+        const real = borrowReal(feeT, ab, m.Q.cur, bh.length ? bh[bi][2] : NaN);
         if(!isNaN(real)) v -= borrowCostPct(corto, largo, real, dias);
         inPts.push({ t, v });
       }
       if(tb > 0 && aa > 0) outPts.push({ t, v: ((DEAL.comboShares * conv(aa, m.Q.cur) + cash) / conv(tb, m.T.cur) - 1) * 100 });
     }
-    hist = { key, inPts: downsample(inPts), outPts: downsample(outPts), state: 'ok', msg: '', rows: rows.length, truncated };
+    hist = { key, inPts: downsample(inPts), outPts: downsample(outPts), state: 'ok', msg: '', rows: rows.length, truncated, feeHist: bh.length };
   }catch(e){
     hist = { key, inPts: [], outPts: [], state: 'error', msg: (e && e.message) || String(e), rows: 0, truncated: false };
     console.error('Error cargando histórico:', hist.msg);
@@ -961,6 +1009,7 @@ function renderHistory(m, sIn, sOut){
     hist.state === 'error' ? `No se ha podido leer el histórico (${hist.msg}). Solo se dibujan los puntos en vivo.`
     : hist.state === 'cargando' ? ''
     : `${hist.rows.toLocaleString('es-ES')} cotizaciones de ${HIST.table}, línea de ${LINES[m.T.cur]}.`
+      + (isNaN(m.fee) ? '' : hist.feeHist ? ` Borrow de cada momento (${hist.feeHist} lecturas de borrow_rates).` : ' Borrow: el fee de hoy aplicado a todo el periodo.')
       + (hist.truncated ? ' Se ha alcanzado el tope de filas: falta la parte más antigua del periodo.' : '')
       + (!histHasCurrency && dobles ? ' ⚠ El histórico no distingue la divisa y hay dos plazas en la watchlist: la serie puede mezclar NASDAQ y TSX.' : ''));
   if(chartDirtyKey !== key + '|' + hist.state + '|' + hist.rows){ chartDirtyKey = key + '|' + hist.state + '|' + hist.rows; drawChart(); }
