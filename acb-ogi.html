@@ -176,7 +176,15 @@
   .chart-tooltip .ct-dot{ display:inline-block; width:8px; height:8px; border-radius:50%; flex:0 0 auto; }
   .chart-tooltip .ct-val{ font-weight:700; }
   code{ font-family:var(--font-mono); font-size:.9em; color:var(--ink); }
-  #pos td:last-child{ font-weight:700; }
+  #pos td:last-child, #mypos td:last-child{ font-weight:700; }
+  .with-btn{ display:flex; gap:6px; align-items:center; }
+  .with-btn input{ flex:1; min-width:0; }
+  .mini{
+    flex:0 0 auto; font-family:var(--font-mono); font-size:.64rem; font-weight:600; color:var(--ink-dim);
+    background:#171c27; border:1px solid var(--line); border-radius:6px; padding:6px 7px; cursor:pointer; white-space:nowrap;
+  }
+  .mini:hover{ color:var(--accent); border-color:var(--accent); }
+  tr.warnrow td{ color:var(--amber); }
   @media(max-width:820px){ .topright{ align-items:flex-start; } }
 </style>
 </head>
@@ -291,10 +299,50 @@
     <p class="note">Topes agregados: C$253.638.772 en efectivo y 205.826.172 acciones de Organigram, es decir, justo C$3,75 y 3,0431 acciones por acción de Aurora. El reparto «tras prorrateo» aplica la mecánica habitual (cada grupo se reparte su tope y lo que falte se paga en la otra moneda); confirma la fórmula exacta en la circular antes de elegir efectivo o acciones.</p>
   </div>
 
+  <!-- ── MI POSICIÓN ── -->
+  <div class="card">
+    <h2>Mi posición</h2>
+    <div class="cols" style="gap:24px;">
+      <div>
+        <div class="field">
+          <label for="f-pq">ACB compradas (acciones)</label>
+          <input type="number" id="f-pq" data-k="pq" min="0" step="1" placeholder="0">
+        </div>
+        <div class="field">
+          <label for="f-pp">Precio medio de compra <span class="dim" data-curlbl></span></label>
+          <div class="with-btn"><input type="number" id="f-pp" data-k="pp" min="0" step="0.0001" placeholder="0.0000"><button class="mini" data-fill="pp" data-src="tAsk" title="Usar el ask actual de ACB">ask</button></div>
+        </div>
+        <div class="field">
+          <label for="f-sq">OGI vendidas en corto (acciones)</label>
+          <div class="with-btn"><input type="number" id="f-sq" data-k="sq" min="0" step="1" placeholder="0"><button class="mini" id="btn-cuadrar" title="Poner las que cuadran con el ratio 3,0431">×3,0431</button></div>
+        </div>
+        <div class="field">
+          <label for="f-sp">Precio medio de venta <span class="dim" data-curlbl></span></label>
+          <div class="with-btn"><input type="number" id="f-sp" data-k="sp" min="0" step="0.0001" placeholder="0.0000"><button class="mini" data-fill="sp" data-src="aBid" title="Usar el bid actual de OGI">bid</button></div>
+        </div>
+        <div class="field">
+          <label for="f-pc">Comisiones pagadas <span class="dim" data-curlbl></span></label>
+          <input type="number" id="f-pc" data-k="pc" min="0" step="0.01" placeholder="0.00">
+          <div class="hint">La suma de las dos órdenes de apertura.</div>
+        </div>
+        <div class="field">
+          <label for="f-pfx">USD/CAD al cobro</label>
+          <input type="number" id="f-pfx" data-k="pfx" min="0" step="0.001" placeholder="actual">
+          <div class="hint">Al que supones que te convertirán los C$3,75 por acción. En blanco, el de ahora.</div>
+        </div>
+        <p class="note">Precios en la divisa de la pestaña activa. Se guarda solo en este navegador.</p>
+      </div>
+      <div>
+        <div class="scroll"><table id="mypos"><tbody></tbody></table></div>
+        <p class="note" id="mypos-note"></p>
+      </div>
+    </div>
+  </div>
+
   <div class="cols">
     <!-- ── POSICIÓN ── -->
     <div class="card">
-      <h2>Calculadora de posición</h2>
+      <h2>Simulador a precios de ahora</h2>
       <div class="field">
         <label for="f-qty">Acciones de ACB a comprar</label>
         <input type="number" id="f-qty" data-k="qty" min="0" step="100">
@@ -409,7 +457,8 @@ const DEAL = {
 };
 const BREAKEVEN_OGI_CAD = DEAL.cash / DEAL.shares;   // C$1,3305: por encima, las acciones valen más que el efectivo
 
-const DEFAULTS = { cur: 'USD', date: '2027-01-08', c: 50, s: 0, qty: 1000, cura: '', range: '2d' };
+const DEFAULTS = { cur: 'USD', date: '2027-01-08', c: 50, s: 0, qty: 1000, cura: '', range: '2d',
+                   pq: '', pp: '', sq: '', sp: '', pc: '', pfx: '' };   // mi posición: vacía por defecto
 const LS_KEY = 'board-arbitraje:acb-ogi:v1';
 function loadState(){
   try{
@@ -680,6 +729,9 @@ function render(){
     + pr(`Coste de borrow · ${isNaN(days) ? '–' : days} días`, isNaN(borrowCost) ? 'sin datos' : `−${fMoney(borrowCost)} ${cur}`, 'neg')
     + pr(isNaN(borrowCost) ? 'Beneficio estimado (sin borrow)' : 'Beneficio neto estimado', `${fMoney(net)} ${cur} <small>${fPct(net/cost*100)}</small>`, 'final')
     + '</tbody>');
+
+  // ── mi posición: lo que compré y vendí de verdad
+  renderMyPosition(m, days);
 
   // ── Curaleaf
   const curaPx = !isNaN(m.cura) ? m.cura : cleanQuote(A.cura);
@@ -998,6 +1050,62 @@ if(cvs){
 }
 window.addEventListener('resize', () => { setupCanvas(); drawChart(); });
 
+// Resultado de la posición REAL (acciones y precios de ejecución
+// introducidos a mano), con la alternativa combinada.
+function renderMyPosition(m, days){
+  const cur = m.cur;
+  document.querySelectorAll('[data-curlbl]').forEach(el => { el.textContent = '(' + cur + ')'; });
+  const q = Math.max(0, num(A.pq)), pp = num(A.pp), sq = Math.max(0, num(A.sq)), sp = num(A.sp), comm = Math.max(0, num(A.pc));
+  const pr = (label, v, c) => `<tr class="${c || ''}"><td>${label}</td><td>${v}</td></tr>`;
+  if(!(q > 0) || !(pp > 0)){
+    setHtml('mypos', '<tbody>' + pr('Introduce las acciones de ACB y su precio medio', '–') + '</tbody>');
+    setText('mypos-note', '');
+    return;
+  }
+  // Tipo de cambio al cobro: el indicado o el de ahora.
+  const fxUser = cleanQuote(A.pfx), k = !isNaN(fxUser) ? fxUser : m.fxAsk;
+  const cashCad = q * DEAL.comboCash;
+  const cash = cur === 'CAD' ? cashCad : cashCad / k;
+
+  const teorico = q * DEAL.comboShares;
+  const recibes = Math.floor(teorico + 1e-9);          // no se entregan fracciones
+  const sobra = sq - recibes;                          // > 0: corto sin cubrir · < 0: OGI que te quedan largas
+  const coste = q * pp, ingreso = sq * sp;
+
+  // Spread capturado con TUS precios (por acción de ACB, con el ratio teórico).
+  const spreadPropio = sp > 0 ? ((DEAL.comboShares * sp + cash / q) / pp - 1) * 100 : NaN;
+
+  // Lo que no cuadra se valora a mercado: recomprar el corto que sobra al
+  // ask, o vender al bid las OGI que queden largas.
+  const ajuste = sobra > 0 ? -sobra * m.aAsk : (-sobra) * m.aBid;
+  const borrow = sq > 0 ? sq * m.aBid * m.feeReal/100 * days/BORROW_BASE : 0;
+  const cierra = cash + ingreso - coste + (sobra !== 0 ? ajuste : 0) - comm - (isNaN(borrow) ? 0 : borrow);
+  const ahora = q * (m.tBid - pp) + sq * (sp - m.aAsk) - comm;
+  const pct = v => `<small>${fPct(v / coste * 100)}</small>`;
+  const tir = annualized(cierra / coste * 100, days);
+
+  let h = '';
+  h += pr('Ratio de tu posición', sq > 0 ? `${(sq / q).toFixed(4)} OGI por ACB <small>teórico ${DEAL.comboShares}</small>` : 'sin corto');
+  h += Math.abs(sobra) < 1
+    ? pr('Cobertura', 'cuadra')
+    : sobra > 0
+      ? pr('Cobertura', `sobran ${fInt(sobra)} OGI cortas`, 'warnrow')
+      : pr('Cobertura', `faltan ${fInt(-sobra)} OGI por shortear`, 'warnrow');
+  h += pr('Pagado por ACB', `${fMoney(coste)} ${cur}`);
+  h += pr('Ingresado por el corto', `${fMoney(ingreso)} ${cur}`);
+  h += pr('Spread capturado (bruto)', isNaN(spreadPropio) ? '–' : `<span class="${cls(spreadPropio)}">${fPct(spreadPropio)}</span>`, 'total');
+  h += pr('Recibes al cierre', `${fInt(recibes)} OGI + C$${fMoney(cashCad)}` + (cur === 'USD' ? ` <small>≈ ${fMoney(cash)} $ a ${isNaN(k) ? '–' : k.toFixed(4)}</small>` : ''));
+  if(Math.abs(sobra) >= 1) h += pr(sobra > 0 ? `Recomprar ${fInt(sobra)} OGI al ask` : `Vender ${fInt(-sobra)} OGI al bid`, `${fMoney(ajuste)} ${cur}`, sobra > 0 ? 'neg' : '');
+  h += pr('Comisiones', `−${fMoney(comm)} ${cur}`, 'neg');
+  h += pr(`Borrow hasta el cierre · ${isNaN(days) ? '–' : days} días`, isNaN(borrow) ? 'sin datos' : `−${fMoney(borrow)} ${cur}`, 'neg');
+  h += pr('Resultado si cierra', isNaN(cierra) ? '–' : `${fMoney(cierra)} ${cur} ${pct(cierra)}`, 'final');
+  h += pr('TIR', isNaN(tir) ? '–' : '≈ ' + fPct(tir, 0));
+  h += pr('Resultado si deshaces ahora', isNaN(ahora) ? '–' : `<span class="${cls(ahora)}">${fMoney(ahora)} ${cur}</span> ${pct(ahora)}`, 'total');
+  setHtml('mypos', '<tbody>' + h + '</tbody>');
+  setText('mypos-note', (cur === 'USD' ? `Cada 1 % que suba el USD/CAD hasta el cobro son unos ${fMoney(cash * 0.01)} $ menos. ` : '')
+    + '«Si deshaces ahora» vende ACB al bid y recompra OGI al ask, sin contar las comisiones de salida.');
+}
+
 function renderInputs(){
   document.querySelectorAll('[data-k]').forEach(el => {
     if(el === document.activeElement) return;      // no pisar lo que se está escribiendo
@@ -1035,6 +1143,24 @@ $('seg-cur').addEventListener('click', ev => {
   if(!ch) return;
   A.cur = ch.dataset.cur;
   saveState(); render();
+});
+
+// Botones de «Mi posición»: rellenar con el precio actual o cuadrar el corto.
+document.addEventListener('click', ev => {
+  const fill = ev.target.closest('[data-fill]');
+  if(fill){
+    const v = market()[fill.dataset.src];
+    if(isNaN(v)) return;
+    A[fill.dataset.fill] = v.toFixed(4);
+    saveState(); render();
+    return;
+  }
+  if(ev.target.closest('#btn-cuadrar')){
+    const q = num(A.pq);
+    if(!(q > 0)) return;
+    A.sq = String(Math.floor(q * DEAL.comboShares + 1e-9));
+    saveState(); render();
+  }
 });
 
 $('range-tabs').addEventListener('click', ev => {
