@@ -652,6 +652,32 @@ function fxConvert(price, from, to, fx, base = 'USD', quote = 'CAD'){
 }
 function fxSymbolOf(sit){ return sit.fxSymbol || FX_SYMBOL; }
 
+// Fee real del corto a partir del publicado por IBKR, que se cobra sobre
+// el colateral (precio × 102%, redondeado AL ALZA a la unidad entera) y
+// no sobre el precio. En acciones de céntimos la diferencia es enorme.
+// `price` va en la divisa en la que cotiza la pata corta.
+function borrowReal(feePublished, price){
+  if(!(feePublished >= 0) || !(price > 0)) return NaN;
+  const colateral = Math.max(Math.ceil(Math.round(price * 1.02 * 1e9) / 1e9), 1);
+  return feePublished * colateral / price;
+}
+
+// Cotización de un símbolo en una divisa concreta. Si la vista trae
+// divisa y ninguna fila coincide con la esperada, se devuelve vacío: la
+// fila sale en "sin datos" antes que mezclar precios de otra plaza.
+function quoteOf(symbol, cur){
+  const exact = quotes[symbol + '|' + cur];
+  if(exact) return exact;
+  const any = quotes[symbol];
+  if(any && (!any.currency || String(any.currency).toUpperCase() === cur)) return any;
+  return {};
+}
+// Borrow de la pata corta, en la plaza en la que se shortea.
+function borrowOf(sit){
+  const key = sit.acquirerSymbol + '|' + currenciesOf(sit).aCur;
+  return (key in borrowCache) ? borrowCache[key] : borrowCache[sit.acquirerSymbol];
+}
+
 // Estimación publicada por la página de detalle de una situación sin
 // precio de oferta (p. ej. ytra.html calcula el reparto por acción a
 // partir de tus supuestos y lo guarda en el navegador). Solo se usa
@@ -742,9 +768,9 @@ function fmtMergerDate(dateStr){
 // bid. Salida: se vende el objetivo al bid y se recompra el corto al ask.
 // ════════════════════════════════════════════════════════════════
 function compute(sit){
-  const t = quotes[sit.targetSymbol] || {};
-  const a = sit.acquirerSymbol ? (quotes[sit.acquirerSymbol] || {}) : null;
   const { cur, aCur, cCur } = currenciesOf(sit);
+  const t = quoteOf(sit.targetSymbol, cur);
+  const a = sit.acquirerSymbol ? quoteOf(sit.acquirerSymbol, aCur) : null;
   const needFx = usesFx(sit);
   const fx = needFx ? quotes[fxSymbolOf(sit)] : null;
   const conv = (p, from) => fxConvert(p, from, cur, fx, sit.fxBase, sit.fxQuote);
@@ -794,7 +820,7 @@ function compute(sit){
   const hasIn = !isNaN(inPct);
   const grossTir = hasIn && !expired ? annualizedReturn(inPct*100, days) : NaN;
   const hasShort = !!sit.acquirerSymbol;
-  const b = hasShort ? borrowCache[sit.acquirerSymbol] : null;
+  const b = hasShort ? borrowOf(sit) : null;
   const fee = b && b.fee_rate !== null && b.fee_rate !== undefined ? Number(b.fee_rate) : NaN;
   let netTir = NaN, borrowCostPct = NaN;
   if(hasIn && !expired && !isNaN(days)){
@@ -802,7 +828,10 @@ function compute(sit){
       borrowCostPct = 0;
       netTir = annualizedReturn(inPct*100 - COST_PCT, days);
     } else if(!isNaN(fee)){
-      borrowCostPct = (vIn.stock/tAsk) * fee * days/365;
+      // Fee real sobre el precio (IBKR cobra sobre el colateral: precio ×
+      // 102% redondeado al alza a la unidad) y base 360, como el bot.
+      const feeReal = borrowReal(fee, cleanQuote(a.bid));
+      borrowCostPct = (vIn.stock/tAsk) * (isNaN(feeReal) ? fee : feeReal) * days/360;
       netTir = annualizedReturn(inPct*100 - borrowCostPct - COST_PCT, days);
     }
   }
@@ -831,8 +860,14 @@ async function fetchAllQuotes(symbols){
   const { data, error } = await withTimeout(
     db.from('latest_quotes_by_symbol').select('*').in('symbol', symbols), FETCH_TIMEOUT_MS);
   if(error) throw error;
+  // Un símbolo puede venir en varias plazas (ACB en USD y en CAD): cada
+  // fila se guarda también con la clave "SÍMBOLO|DIVISA" para que cada
+  // situación lea la suya. La clave sin divisa es la primera recibida.
   const bySymbol = {};
-  (data||[]).forEach(r => bySymbol[r.symbol] = r);
+  (data||[]).forEach(r => {
+    if(r.currency) bySymbol[r.symbol + '|' + String(r.currency).toUpperCase()] = r;
+    if(!(r.symbol in bySymbol)) bySymbol[r.symbol] = r;
+  });
   return bySymbol;
 }
 
@@ -871,7 +906,10 @@ async function refreshBorrowCache(){
     if(error) throw error;
     const nuevo = {};
     shortSymbols.forEach(sym => { nuevo[sym] = null; }); // por defecto: consultado, sin fila
-    (data||[]).forEach(row => { nuevo[row.symbol] = row; });
+    (data||[]).forEach(row => {
+      if(row.currency) nuevo[row.symbol + '|' + String(row.currency).toUpperCase()] = row;
+      if(!nuevo[row.symbol]) nuevo[row.symbol] = row;
+    });
     borrowCache = nuevo;
   }catch(e){
     // Se conserva el último dato bueno en vez de borrarlo por un fallo puntual.
@@ -891,9 +929,11 @@ function startRealtime(){
       .on('postgres_changes', { event:'*', schema:'public', table: REALTIME_TABLE }, payload => {
         const row = payload && payload.new;
         if(!row || !row.symbol || !symbolsNeeded().includes(row.symbol)) return;
-        const merged = Object.assign({}, quotes[row.symbol]);
+        const clave = row.currency ? row.symbol + '|' + String(row.currency).toUpperCase() : row.symbol;
+        const merged = Object.assign({}, quotes[clave]);
         Object.keys(row).forEach(k => { if(row[k] !== null && row[k] !== undefined) merged[k] = row[k]; });
-        quotes[row.symbol] = merged;
+        quotes[clave] = merged;
+        if(!quotes[row.symbol] || !row.currency) quotes[row.symbol] = merged;
         if(!rtPending){
           rtPending = true;
           setTimeout(() => { rtPending = false; render(true); }, 50);
@@ -943,7 +983,7 @@ function infoTag(sit){
 }
 function borrowTag(sit){
   if(!sit.acquirerSymbol) return '';
-  const datos = borrowCache[sit.acquirerSymbol];
+  const datos = borrowOf(sit);
   if(!datos || datos.fee_rate === null || datos.fee_rate === undefined){
     return `<span class="s-tag borrow warn">⚠ borrow ${esc(sit.acquirerSymbol)}: sin datos</span>`;
   }
