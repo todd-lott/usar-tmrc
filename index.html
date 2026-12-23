@@ -656,10 +656,16 @@ function fxSymbolOf(sit){ return sit.fxSymbol || FX_SYMBOL; }
 // el colateral (precio × 102%, redondeado AL ALZA a la unidad entera) y
 // no sobre el precio. En acciones de céntimos la diferencia es enorme.
 // `price` va en la divisa en la que cotiza la pata corta.
-function borrowReal(feePublished, price){
+const COLATERAL_IBKR = { USD: [1.02, 1], CAD: [1.02, 1], EUR: [1.05, 0.01], CHF: [1.05, 0.01], GBP: [1.05, 0.01], HKD: [1.05, 0.01] };
+function borrowReal(feePublished, price, currency = 'USD', colateral = NaN){
   if(!(feePublished >= 0) || !(price > 0)) return NaN;
-  const colateral = Math.max(Math.ceil(Math.round(price * 1.02 * 1e9) / 1e9), 1);
-  return feePublished * colateral / price;
+  let col = colateral;
+  if(!(col > 0)){
+    const regla = COLATERAL_IBKR[currency];
+    if(!regla) return NaN;
+    col = Math.max(Math.ceil(Math.round(price * regla[0] / regla[1] * 1e9) / 1e9), 1) * regla[1];
+  }
+  return feePublished * col / price;
 }
 
 // Cotización de un símbolo en una divisa concreta. Si la vista trae
@@ -830,7 +836,7 @@ function compute(sit){
     } else if(!isNaN(fee)){
       // Fee real sobre el precio (IBKR cobra sobre el colateral: precio ×
       // 102% redondeado al alza a la unidad) y base 360, como el bot.
-      const feeReal = borrowReal(fee, cleanQuote(a.bid));
+      const feeReal = borrowReal(fee, cleanQuote(a.bid), aCur, Number(b.precio_colateral));
       borrowCostPct = (vIn.stock/tAsk) * (isNaN(feeReal) ? fee : feeReal) * days/360;
       netTir = annualizedReturn(inPct*100 - borrowCostPct - COST_PCT, days);
     }
@@ -981,19 +987,29 @@ function fxTag(sit){
 function infoTag(sit){
   return sit.infoTag ? `<span class="s-tag info">${esc(sit.infoTag)}</span>` : '';
 }
-function borrowTag(sit){
+function borrowTag(sit, precioCorto){
   if(!sit.acquirerSymbol) return '';
   const datos = borrowOf(sit);
   if(!datos || datos.fee_rate === null || datos.fee_rate === undefined){
     return `<span class="s-tag borrow warn">⚠ borrow ${esc(sit.acquirerSymbol)}: sin datos</span>`;
   }
-  return `<span class="s-tag borrow">borrow ${esc(sit.acquirerSymbol)}: ${Number(datos.fee_rate).toFixed(2)}%</span>`;
+  // Publicado por IBKR y, si difiere, el real sobre el precio (se cobra
+  // sobre el colateral: en acciones de menos de 1 $ puede ser el doble).
+  const pub = Math.abs(Number(datos.fee_rate));
+  // El fee real que publica el monitor de borrow (el mismo que sale en
+  // Discord); si la fila no lo trae, se calcula con el precio en vivo.
+  const real = datos.fee_rate_efectivo !== null && datos.fee_rate_efectivo !== undefined
+    ? Number(datos.fee_rate_efectivo)
+    : borrowReal(pub, precioCorto, currenciesOf(sit).aCur, Number(datos.precio_colateral));
+  const baja = !!datos.disponibilidad_baja || Number(datos.available_num) === 0;
+  const caro = (!isNaN(real) && real - pub >= 0.5) || baja;
+  return `<span class="s-tag borrow${caro ? ' warn' : ''}">borrow ${esc(sit.acquirerSymbol)}: ${pub.toFixed(2)}%${!isNaN(real) && real - pub >= 0.5 ? ' → real ' + real.toFixed(2) + '%' : ''}${baja ? ' · ⚠ disp. ' + Number(datos.available_num).toLocaleString('es-ES') : ''}</span>`;
 }
 
 function tagsHtml(c){
   const sit = c.sit;
   return `<span class="s-tag">${esc(sit.targetSymbol)}${c.tExch ? ' · '+esc(c.tExch) : ''}</span>`
-    + acquirerTag(sit, c.aExch) + fxTag(sit) + infoTag(sit) + borrowTag(sit);
+    + acquirerTag(sit, c.aExch) + fxTag(sit) + infoTag(sit) + borrowTag(sit, c.a ? cleanQuote(c.a.bid) : NaN);
 }
 
 // Precios de cada pata (bid / ask) y valor de la contraprestación, para
